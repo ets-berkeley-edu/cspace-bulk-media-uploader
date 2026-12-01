@@ -1799,7 +1799,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: the plan job ends with no changes to the app from the settings (an image change only if `main` moved),
   so the build read the same values from the document as before. (No changes in either part; nothing to approve.)
 
-## 42. The web app's and worker's permissions: the actions not yet run on ucb-qa (steps 1 to 4 done 1 December 2026; about 20 minutes, on ucb-qa)
+## 42. The web app's and worker's permissions: the actions not yet run on ucb-qa (done 1 December 2026; about 20 minutes, on ucb-qa)
 
 The design's "Blocking production" item *Exercise the separate role permissions in AWS*: the web app and the worker
 each have only the permissions their code uses, and an action that needs one they lack fails with `AccessDenied` only
@@ -1848,9 +1848,9 @@ cd <your clone> && ./bmu aws logs worker --env ucb-qa
   "Deleted the job.", and it's gone from the Job queue. No `AccessDenied` in the web log (its rows, staged files and
   thumbnails are deleted; the records it made in PAHMA QA stay, as designed). (1 December 2026: the delete answered
   `200`, with no warning in the log. No `AccessDenied`, warning or traceback in either log from sign-in to here.)
-- [ ] **5. Clean up.** Remove the records from step 3 in PAHMA QA by hand. Without their CSIDs, find them in PAHMA
+- [x] **5. Clean up.** Remove the records from step 3 in PAHMA QA by hand. Without their CSIDs, find them in PAHMA
   QA's Media by identification number (the job's Object numbers) and creation time: earlier runs may have made
-  records with the same numbers.
+  records with the same numbers. (1 December 2026: the 7 Media records deleted in PAHMA QA.)
 
 ## Not tests, but still open
 
