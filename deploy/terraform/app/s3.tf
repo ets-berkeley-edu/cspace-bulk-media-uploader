@@ -147,6 +147,20 @@ resource "aws_s3_bucket_versioning" "staging" {
   }
 }
 
+# Production's audit files (var.audit_object_lock; design: Retention and audit, Tamper resistance): Object Lock on for
+# the bucket, with no default retention, so staged uploads in the same bucket stay deletable. The app puts a one-year
+# governance retention on each audit file itself (Storage.put_audit_detail), no longer than the expire-audit-detail
+# rule's 365 days. Turned on in place (this resource, not object_lock_enabled on the bucket, which would replace it);
+# versioning must be on first. S3 never turns Object Lock off again: removing this resource only forgets it.
+resource "aws_s3_bucket_object_lock_configuration" "staging" {
+  count  = var.audit_object_lock ? 1 : 0
+  bucket = aws_s3_bucket.staging.id
+
+  object_lock_enabled = "Enabled"
+
+  depends_on = [aws_s3_bucket_versioning.staging]
+}
+
 resource "aws_s3_bucket_logging" "staging" {
   bucket = aws_s3_bucket.staging.id
 
@@ -174,7 +188,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "staging" {
   bucket = aws_s3_bucket.staging.id
 
   # Large runs' per-row audit detail (Storage.put_audit_detail), kept a year. The task roles can add these files
-  # but not delete them; if one is written over, its earlier version is kept for the year too.
+  # but not delete them; if one is written over, its earlier version is kept for the year too. With
+  # audit_object_lock, each file's retention ends within these 365 days, so this rule can still remove it.
   rule {
     id     = "expire-audit-detail"
     status = "Enabled"

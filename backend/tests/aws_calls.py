@@ -129,7 +129,9 @@ def needs(service: str, operation: str, params: dict) -> list[tuple[str, str]] |
         if operation in ("GetObject", "HeadObject"):
             return [(f"s3:GetObject{version}", _object(p["Key"]))]
         if operation in ("PutObject", "CreateMultipartUpload", "UploadPart", "CompleteMultipartUpload"):
-            return [("s3:PutObject", _object(p["Key"]))]
+            # A write with a retention (Object Lock) is also checked as PutObjectRetention.
+            retention = [("s3:PutObjectRetention", _object(p["Key"]))] if p.get("ObjectLockMode") or p.get("ObjectLockRetainUntilDate") else []
+            return [("s3:PutObject", _object(p["Key"]))] + retention
         if operation == "DeleteObject":
             return [(f"s3:DeleteObject{version}", _object(p["Key"]))]
         if operation == "DeleteObjects":

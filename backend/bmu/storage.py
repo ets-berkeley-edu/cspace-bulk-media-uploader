@@ -100,6 +100,10 @@ def now() -> float:
 
 
 class Storage:
+    # Design (Retention and audit, Tamper resistance): with audit_object_lock, each audit file's governance retention.
+    # No longer than the expire-audit-detail lifecycle rule's 365 days (s3.tf), so that rule can still remove it.
+    AUDIT_RETENTION_DAYS = 365
+
     def __init__(self, settings: Settings, dynamodb=None, s3=None, s3_public=None):
         self.s = settings
         cfg = Config(retries={"max_attempts": 5, "mode": "standard"})
@@ -864,10 +868,13 @@ class Storage:
         return _strip(_clean(item)) if item else None
 
     def put_audit_detail(self, tenant: str, job_id: str, run: int, detail: Any) -> str:
-        """Per-row detail of a large run, as a JSON object in S3 (a one-year lifecycle rule in AWS)."""
+        """Per-row detail of a large run, as a JSON object in S3 (a one-year lifecycle rule in AWS). With
+        audit_object_lock, written with a governance retention of AUDIT_RETENTION_DAYS: nobody without
+        s3:BypassGovernanceRetention (neither task role) can delete or shorten it before then."""
         import json
         key = f"audit/{tenant}/{job_id}/run-{run:03d}-{int(now())}.json"
-        self.put_bytes(key, json.dumps(detail, default=str).encode(), "application/json")
+        self.put_bytes(key, json.dumps(detail, default=str).encode(), "application/json",
+                       retain_days=self.AUDIT_RETENTION_DAYS if self.s.audit_object_lock else None)
         return key
 
     def list_audit(self, tenant: str) -> list[dict]:
@@ -931,12 +938,18 @@ class Storage:
             kw["VersionId"] = version_id
         return self.s3.get_object(**kw)["Body"]
 
-    def put_bytes(self, key: str, data: bytes, content_type: str) -> None:
+    def put_bytes(self, key: str, data: bytes, content_type: str, retain_days: int | None = None) -> None:
         # In AWS the bucket's policy refuses a PutObject that doesn't name SSE-KMS with the staging key (s3.tf), so
         # what the app writes itself (thumbnails, audit detail) names it, as the browser's uploads do.
+        # retain_days: an Object Lock retention in governance mode (audit files only). S3 requires a checksum on such
+        # a write; boto3 sends a CRC32 checksum by default.
         kms_key = self._kms_key(key)
-        sse = {"ServerSideEncryption": "aws:kms", "SSEKMSKeyId": kms_key} if kms_key else {}
-        self.s3.put_object(Bucket=self.s.s3_bucket, Key=key, Body=data, ContentType=content_type, **sse)
+        extra: dict[str, Any] = {"ServerSideEncryption": "aws:kms", "SSEKMSKeyId": kms_key} if kms_key else {}
+        if retain_days:
+            from datetime import datetime, timedelta, timezone
+            extra.update(ObjectLockMode="GOVERNANCE",
+                         ObjectLockRetainUntilDate=datetime.fromtimestamp(now(), timezone.utc) + timedelta(days=retain_days))
+        self.s3.put_object(Bucket=self.s.s3_bucket, Key=key, Body=data, ContentType=content_type, **extra)
 
     def get_bytes(self, key: str) -> bytes | None:
         try:

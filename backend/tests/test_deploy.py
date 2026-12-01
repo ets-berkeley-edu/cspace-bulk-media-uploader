@@ -219,7 +219,8 @@ def test_no_role_can_delete_read_or_replace_audit_records():
         if actions & {"s3:GetObject", "s3:GetObjectVersion", "s3:DeleteObject", "s3:DeleteObjectVersion"}:
             assert resources == ["${local.staged_objects}"], sid  # staged files only, never audit files
         if any("audit" in r for r in resources):
-            assert actions in ({"dynamodb:PutItem"}, {"s3:PutObject"}), sid  # the audit log is add-only
+            assert actions in ({"dynamodb:PutItem"}, {"s3:PutObject", "s3:PutObjectRetention"}), sid  # the audit log is add-only
+        assert "s3:BypassGovernanceRetention" not in actions, sid  # no role can shorten or remove an audit file's lock
     assert _local("iam.tf", "staged_objects") == "${aws_s3_bucket.staging.arn}/staging/*"
     assert _local("iam.tf", "audit_objects") == "${aws_s3_bucket.staging.arn}/audit/*"
 
@@ -230,6 +231,20 @@ def test_lifecycle_rules_keep_audit_versions_and_clear_staged_ones():
     assert audit["filter"][0]["prefix"] == "audit/" and audit["expiration"][0]["days"] == 365
     assert audit["noncurrent_version_expiration"][0]["noncurrent_days"] == 365
     assert staged["filter"][0]["prefix"] == "staging/" and staged["noncurrent_version_expiration"][0]["noncurrent_days"] == 1
+
+
+def test_object_lock_is_turned_on_in_place_with_no_default_retention():
+    """Design (Retention and audit, Tamper resistance): Object Lock comes from its own resource, only with
+    audit_object_lock; object_lock_enabled on the bucket would replace it, and a default retention would lock staged
+    uploads too. The app's retention (Storage.AUDIT_RETENTION_DAYS) ends within the audit files' lifecycle rule."""
+    bucket = _blocks("s3.tf", "resource", "aws_s3_bucket")["staging"]
+    assert "object_lock_enabled" not in bucket
+    lock = _blocks("s3.tf", "resource", "aws_s3_bucket_object_lock_configuration")["staging"]
+    assert lock["count"] == "${var.audit_object_lock ? 1 : 0}" and lock["object_lock_enabled"] == "Enabled"
+    assert "rule" not in lock
+    rules = {r["id"]: r for r in _blocks("s3.tf", "resource", "aws_s3_bucket_lifecycle_configuration")["staging"]["rule"]}
+    assert Storage.AUDIT_RETENTION_DAYS <= rules["expire-audit-detail"]["expiration"][0]["days"]
+    assert _local("ecs.tf", "app_environment")["BMU_AUDIT_OBJECT_LOCK"] == "${tostring(var.audit_object_lock)}"
 
 
 def test_the_reader_accounts_secret_is_created_empty_and_only_named_in_the_settings():
@@ -260,7 +275,7 @@ def test_what_the_app_writes_to_s3_names_the_staging_key_as_the_bucket_policy_re
         storage.put_bytes("staging/pahma/j/00001/thumb-x", b"jpeg", "image/jpeg")
     assert "ServerSideEncryption" not in sent[0]  # locally: no key, plain upload
     assert sent[1]["ServerSideEncryption"] == "aws:kms" and sent[1]["SSEKMSKeyId"] == "arn:aws:kms:us-west-2:111122223333:key/abc"
-    assert "put_object(" not in (Path(appmod.__file__).parent / "storage.py").read_text().replace("self.s3.put_object(Bucket=self.s.s3_bucket, Key=key, Body=data, ContentType=content_type, **sse)", "")
+    assert "put_object(" not in (Path(appmod.__file__).parent / "storage.py").read_text().replace("self.s3.put_object(Bucket=self.s.s3_bucket, Key=key, Body=data, ContentType=content_type, **extra)", "")
 
 
 # ---- several museums (design: One deployment for several museums) ---------------------------------------------------

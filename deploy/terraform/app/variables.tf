@@ -166,6 +166,17 @@ variable "protect_data" {
   default     = false
 }
 
+variable "audit_object_lock" {
+  description = "true turns on S3 Object Lock for the staging bucket, and the app writes each audit file with a one-year governance retention (s3.tf; design: Retention and audit, Tamper resistance). For production only: once on, S3 never turns Object Lock off for that bucket, and its audit files can't be deleted for a year without s3:BypassGovernanceRetention. Needs protect_data."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.audit_object_lock || var.protect_data
+    error_message = "audit_object_lock needs protect_data: a bucket holding locked audit files can't be emptied by destroy."
+  }
+}
+
 variable "simulated_cspace" {
   description = "true runs the simulated CollectionSpace (the fakecspace package) in the environment, and the BMU uses it (fakecspace.tf). For trying the BMU without a CollectionSpace account; never for data that matters."
   type        = bool

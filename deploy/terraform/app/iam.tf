@@ -58,9 +58,9 @@ resource "aws_iam_role_policy_attachment" "execution" {
 #   S3 staging/ put (signs uploads, thumbnails),          get and delete
 #               get (TIFF thumbnails, until that is a
 #               Lambda) and delete (deleted documents)
-#   S3 audit/   put only                                  put only
+#   S3 audit/   put only (with a retention)               put only (with a retention)
 #
-# Neither role can delete or read an audit file, or change an audit item. The session and job keys are granted in
+# Neither role can delete or read an audit file, bypass its retention, or change an audit item. The session and job keys are granted in
 # their key policies (kms.tf), not here; the staging keys here, each limited to its museum's objects by its policy.
 locals {
   jobs_actions = [
@@ -99,9 +99,11 @@ data "aws_iam_policy_document" "task_common" {
   }
 
   # Large runs' per-row detail and big deletions' CSID lists (Storage.put_audit_detail): added, never read or deleted.
+  # PutObjectRetention: with audit_object_lock, each is written with a governance retention (s3.tf), which S3 checks
+  # as this action. Neither role has s3:BypassGovernanceRetention, so neither can shorten or remove a retention.
   statement {
     sid       = "AuditFilesAddOnly"
-    actions   = ["s3:PutObject"]
+    actions   = ["s3:PutObject", "s3:PutObjectRetention"]
     resources = [local.audit_objects]
   }
 
