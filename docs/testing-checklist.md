@@ -1808,6 +1808,11 @@ November 2026), and Run now (17 November). Searched from CloudWatch on 30 Novemb
 or worker logs since 9 November, and these four actions never requested there: Edit on a queued job, deleting a
 document, deleting a job, and Cancel run. Deleting a document is the one that needed two new S3 permissions.
 
+*Partly automated* (branch `test/role-policy-calls`): every backend test now checks each AWS call the web app and the
+worker make against their roles' policies in `iam.tf` (`backend/tests/aws_calls.py`), and these four actions' calls
+pass. Still by hand, once: what only AWS can show, which is the KMS keys' own policies, the KMS calls S3 makes for
+SSE-KMS uploads and reads, and the bucket policy.
+
 The run creates real records in PAHMA QA, as section 23's did: use synthetic files and Object numbers that exist only
 in PAHMA QA, and note the CSIDs the job lists so you can remove those records in CollectionSpace afterwards (the BMU
 never deletes anything there). Sign in to the app as a staff member. Keep both logs open in their own terminals

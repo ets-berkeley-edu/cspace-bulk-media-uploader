@@ -16,6 +16,8 @@ from fakecspace import seeds
 from fakecspace.app import app as fake_app
 from fakecspace.app import stores
 
+from aws_calls import role_calls  # noqa: F401 (autouse: every test's AWS calls are checked against iam.tf)
+
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-2")

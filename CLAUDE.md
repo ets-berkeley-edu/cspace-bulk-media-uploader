@@ -192,6 +192,12 @@ Built like the team's other apps (BOA, Damien, Diablo); `README.md`, Frontend, h
 
 - Backend: pytest with moto (AWS) and the simulated CollectionSpace; `tests/test_flow.py` is the full path from
   sign-in to a finished run.
+- Every backend test also checks the AWS calls it sees the web app and the worker make against their roles' policies
+  in `deploy/terraform/app/iam.tf` (`tests/aws_calls.py`, the autouse fixture `role_calls`; moto doesn't enforce
+  IAM). A test fails if a role calls something its policy doesn't allow: add the permission to `iam.tf` (and
+  `test_deploy.py`'s lists) only if that role should have it. An operation the check doesn't know yet fails too:
+  add it to `needs()`. Code that makes AWS calls from a new thread or entry point fails as "neither the web app nor
+  the worker". A test that does the worker's part inside a web request wraps it in `as_role("worker")`.
 - Frontend: Vitest with `@vue/test-utils`. Find a job with `#job-<id>`, a job's line with `tr.job-row`.
 
 ## License
