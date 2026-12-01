@@ -1799,6 +1799,44 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: the plan job ends with no changes to the app from the settings (an image change only if `main` moved),
   so the build read the same values from the document as before. (No changes in either part; nothing to approve.)
 
+## 42. The web app's and worker's permissions: the actions not yet run on ucb-qa (30 November 2026; about 20 minutes, on ucb-qa)
+
+The design's "Blocking production" item *Exercise the separate role permissions in AWS*: the web app and the worker
+each have only the permissions their code uses, and an action that needs one they lack fails with `AccessDenied` only
+in AWS. Already shown on `ucb-qa`: sign-in, uploads (JPEG and TIFF), thumbnails, Submit and a run (section 23, 9
+November 2026), and Run now (17 November). Searched from CloudWatch on 30 November 2026: no `AccessDenied` in the web
+or worker logs since 9 November, and these four actions never requested there: Edit on a queued job, deleting a
+document, deleting a job, and Cancel run. Deleting a document is the one that needed two new S3 permissions.
+
+The run creates real records in PAHMA QA, as section 23's did: use synthetic files and Object numbers that exist only
+in PAHMA QA, and note the CSIDs the job lists so you can remove those records in CollectionSpace afterwards (the BMU
+never deletes anything there). Sign in to the app as a staff member. Keep both logs open in their own terminals
+throughout:
+
+```bash
+cd <your clone> && ./bmu aws logs web --env ucb-qa
+```
+
+```bash
+cd <your clone> && ./bmu aws logs worker --env ucb-qa
+```
+
+- [ ] **1. Delete a document.** Make a draft with about 10 synthetic files, one of them a TIFF, and let the uploads
+  and thumbnails finish. In the editor, delete one document (its **Delete document** button,
+  `document-<n>-delete-btn`, then confirm). Expected: the document is gone from the draft, and the web log has no
+  `AccessDenied` (the staged file and its thumbnail are deleted from S3).
+- [ ] **2. Edit a queued job.** Submit the draft. In the Job queue, choose **Edit** on it (`job-<id>-edit-btn`).
+  Expected: it opens in the editor as a draft again, with its documents. Submit it again; it's back in the queue.
+  No `AccessDenied`.
+- [ ] **3. Cancel a run.** Choose **Run now** on the job (`job-<id>-run-now-btn`), and once its first document is
+  done, **Cancel run** (`job-<id>-cancel-run-btn`). Expected: the worker finishes the document in progress and stops;
+  the job is Needs attention, its run's code `cancelled` (Run cancelled), with who cancelled and when. No
+  `AccessDenied` in either log. Note the CSIDs of the records it made.
+- [ ] **4. Delete a job.** **Delete** the cancelled job (`job-<id>-delete-btn`, then **Delete job**). Expected:
+  "Deleted the job.", and it's gone from the Job queue. No `AccessDenied` in the web log (its rows, staged files and
+  thumbnails are deleted; the records it made in PAHMA QA stay, as designed).
+- [ ] **5. Clean up.** Remove the records from step 3 in PAHMA QA by hand.
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.
