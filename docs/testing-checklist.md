@@ -1853,6 +1853,83 @@ cd <your clone> && ./bmu aws logs worker --env ucb-qa
   QA's Media by identification number (the job's Object numbers) and creation time: earlier runs may have made
   records with the same numbers. (1 December 2026: the 7 Media records deleted in PAHMA QA.)
 
+## 43. Object Lock for production's audit files (not run yet: once, after production's first deploy with `AUDIT_OBJECT_LOCK=true`; about 20 minutes, spread over two days)
+
+The design's Retention and audit, Tamper resistance (built on branch `feature/audit-object-lock`, BMU issue 207):
+with `AUDIT_OBJECT_LOCK=true`, the staging bucket has S3 Object Lock on, with no default retention, and the app
+writes each audit file with a governance retention of 365 days. The backend tests check this against moto; this
+section checks it in AWS, where it matters. CloudTrail data events for the audit files are not built yet (design:
+Open questions, Blocking production): when they are, they get a section of their own.
+
+Before you start: Operations has added `s3:PutBucketObjectLockConfiguration` to production's deployer role (it is in
+`deploy/iam/bmu-deployer-policy.json` since 1 December 2026), and production's settings have `PROTECT_DATA=true` and
+`AUDIT_OBJECT_LOCK=true`. Without the permission, the deploy stops with `AccessDenied` on
+`PutBucketObjectLockConfiguration` and changes nothing else in the bucket.
+
+The app writes an audit file only for a run of more than 100 documents (the run's per-row detail) or when a job with
+more than 500 created records is deleted. Don't make a large test run in production for this: it would create real
+records. Do steps 1 and 2 at the first deploy, and steps 3 to 5 after the first real run of more than 100 documents.
+
+- [ ] **1. `ucb-qa` is unchanged.** In the plan of the next `ucb-qa` deploy (the Deploy workflow's plan job, or
+  `./bmu aws plan --env ucb-qa`), look for `object_lock`. Expected: nothing about Object Lock, and
+  `aws_s3_bucket.staging` neither changed nor replaced. The two task definitions gain `BMU_AUDIT_OBJECT_LOCK` with
+  the value `false` (they are replaced on every deploy anyway, for the new image).
+- [ ] **2. Production's plan turns Object Lock on in place.** In production's first plan with
+  `AUDIT_OBJECT_LOCK=true`, expected: `aws_s3_bucket_object_lock_configuration.staging[0] will be created`, with
+  `object_lock_enabled = "Enabled"` and no `rule`; `aws_s3_bucket.staging` is **not** replaced (no
+  `must be replaced` and no `-/+` next to it; replacing the bucket would lose its files); the task definitions have
+  `BMU_AUDIT_OBJECT_LOCK` set to `true`. If the plan replaces the bucket, stop and don't approve it. After the
+  apply, confirm that Object Lock is on, signed in to production's account as yourself (an administrator):
+
+  ```bash
+  cd <your clone>
+  ```
+
+  ```bash
+  aws s3api get-object-lock-configuration --profile <your administrator profile> --bucket <production's staging bucket>
+  ```
+
+  Expected: `"ObjectLockEnabled": "Enabled"` and no `Rule` (a default retention would lock staged uploads too).
+  The bucket's name is `bmu-<BMU_ENV_NAME>-staging-<account>-<region>`, from production's settings
+  (`./bmu aws settings show --env <production>`).
+- [ ] **3. A run's audit file has its retention.** After the first real run of more than 100 documents, find its
+  audit file, the newest under the museum's `audit/` prefix:
+
+  ```bash
+  aws s3api list-objects-v2 --profile <your administrator profile> --bucket <production's staging bucket> --prefix audit/pahma/ --query 'sort_by(Contents, &LastModified)[-1].Key' --output text
+  ```
+
+  Then read its lock (with the key the first command printed):
+
+  ```bash
+  aws s3api head-object --profile <your administrator profile> --bucket <production's staging bucket> --key <the key> --query '{mode: ObjectLockMode, until: ObjectLockRetainUntilDate, version: VersionId}'
+  ```
+
+  Expected: `"mode": "GOVERNANCE"`, and `until` 365 days after the run ended. Note the `version`. If `mode` is
+  `null`, the file has no lock: stop here, don't do step 4, and check that the task definitions have
+  `BMU_AUDIT_OBJECT_LOCK=true`.
+- [ ] **4. An administrator can't shorten its retention without the bypass.** This is the check that matters: as an
+  administrator, with every S3 permission, try to end the file's retention tomorrow without
+  `--bypass-governance-retention`:
+
+  ```bash
+  aws s3api put-object-retention --profile <your administrator profile> --bucket <production's staging bucket> --key <the key> --version-id <the version> --retention '{"Mode": "GOVERNANCE", "RetainUntilDate": "<tomorrow, e.g. 2027-01-15T00:00:00Z>"}'
+  ```
+
+  Expected: `An error occurred (AccessDenied) when calling the PutObjectRetention operation`. Run step 3's
+  `head-object` again: `until` is unchanged. This check deletes nothing. (A delete of that version without the bypass
+  is refused the same way, but if the lock were missing it would remove the audit file for good, so this section
+  doesn't use it.)
+- [ ] **5. Staged files still delete.** The run in step 3 deleted each document's staged file once it was in
+  CollectionSpace. Expected: no "could not delete staged file" in the worker's log for that run
+  (`./bmu aws logs worker --env <production>`), and nothing left under that job's prefix:
+
+  ```bash
+  aws s3api list-object-versions --profile <your administrator profile> --bucket <production's staging bucket> --prefix staging/pahma/<the job's id>/ --query 'length(Versions || `[]`)'
+  ```
+
+  Expected: `0` once the job is done (thumbnails of documents not yet in CollectionSpace may remain until then).
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.

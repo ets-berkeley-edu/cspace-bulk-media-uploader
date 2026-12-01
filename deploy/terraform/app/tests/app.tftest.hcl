@@ -193,6 +193,59 @@ run "data_can_be_protected" {
   }
 }
 
+run "audit_object_lock_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(aws_s3_bucket_object_lock_configuration.staging) == 0
+    error_message = "Object Lock stays off unless audit_object_lock is set: S3 never turns it off again, and ucb-qa must stay destroyable."
+  }
+
+  assert {
+    condition     = local.app_environment["BMU_AUDIT_OBJECT_LOCK"] == "false"
+    error_message = "The app writes audit files without a retention when Object Lock is off."
+  }
+}
+
+run "audit_object_lock_turns_on_object_lock_without_a_default_retention" {
+  command = plan
+
+  variables {
+    protect_data      = true
+    audit_object_lock = true
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket_object_lock_configuration.staging) == 1 && aws_s3_bucket_object_lock_configuration.staging[0].object_lock_enabled == "Enabled"
+    error_message = "audit_object_lock turns on Object Lock for the staging bucket."
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket_object_lock_configuration.staging[0].rule) == 0
+    error_message = "No default retention: staged uploads in the same bucket must stay deletable; the app locks each audit file itself."
+  }
+
+  assert {
+    condition     = local.app_environment["BMU_AUDIT_OBJECT_LOCK"] == "true"
+    error_message = "The app is told to put a retention on each audit file."
+  }
+
+  assert {
+    condition     = one([for r in aws_s3_bucket_lifecycle_configuration.staging.rule : r.expiration[0].days if r.id == "expire-audit-detail"]) >= 365
+    error_message = "The app's one-year (365-day) retention must end within the expire-audit-detail rule's days."
+  }
+}
+
+run "audit_object_lock_needs_protected_data" {
+  command = plan
+
+  variables {
+    audit_object_lock = true
+  }
+
+  expect_failures = [var.audit_object_lock]
+}
+
 run "an_empty_allowlist_is_refused" {
   command = plan
 

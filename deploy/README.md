@@ -236,7 +236,7 @@ ALWAYS_RUN_TIME=true   # optional: queued jobs start at once instead of at PAHMA
 | S3 | Staging bucket `bmu-<env>-staging-<account>-<region>`: each museum's files under `staging/<museum>/` and `audit/<museum>/`, SSE-KMS with that museum's key (the bucket policy refuses any other key, and any other prefix), S3 Bucket Keys off, versioning, all public access blocked, TLS only, KMS-encrypted uploads only, and CORS for the BMU's address only. With `alb`, uploads only from `ALLOWED_CIDRS` (the browser's) or through the VPC's S3 gateway endpoint (the tasks' own writes). The BMU deletes every version of a staged file; a rule removes any version left behind after a day. Audit files (`audit/`) keep their versions for a year. Access logs go to `bmu-<env>-s3-logs-…`, kept 90 days. |
 | Secrets Manager | `bmu-<env>/cspace-reader/<museum>`, one per museum: its read-only CollectionSpace account's sign-in. Terraform creates them empty; `./bmu aws reader-secret <museum>` sets the value. Only the web role may read them. With `protect_data = false` they are deleted at once on `destroy`; with `true`, AWS keeps them for 30 days. |
 | KMS | A session key, a job key, and a staging key per museum (`alias/bmu-<env>-staging-<museum>`). Rotation is on. See the key policies below. |
-| IAM | Separate roles for the web app and the worker, each with only what its code uses. The web app can save and delete a job's sign-in but not read it; the worker can read and delete it. Only the web app adds staged files; both can read and delete them (the web app makes the TIFF thumbnails). Both can add audit entries and audit files, and neither can read, change or delete them. The worker role has no access to the session key and can only decrypt with the job key. |
+| IAM | Separate roles for the web app and the worker, each with only what its code uses. The web app can save and delete a job's sign-in but not read it; the worker can read and delete it. Only the web app adds staged files; both can read and delete them (the web app makes the TIFF thumbnails). Both can add audit entries and audit files (with a retention, `s3:PutObjectRetention`, where `AUDIT_OBJECT_LOCK` is on), and neither can read, change or delete them, or bypass a retention. The worker role has no access to the session key and can only decrypt with the job key. |
 | CloudWatch Logs | `/bmu/<env>/web` and `/bmu/<env>/worker` (and `/bmu/<env>/fakecspace`), kept 30 days. |
 | Simulated CollectionSpace | Only with `SIMULATED_CSPACE=true` (`fakecspace.tf`): the `fakecspace` service, a private DNS namespace `bmu-<env>.internal`, its own security group (port 8180, from the web app's and the worker's groups only) and log group. No task role: it calls no AWS service. |
 
@@ -284,6 +284,15 @@ costs.
   environment whose data matters: tables can't be deleted, `destroy` won't empty the buckets, the KMS keys wait 30
   days (not 7) before they are deleted, with `FRONT_DOOR=alb` the WAF is on unless `WAF_ENABLED=false`, and `./bmu aws destroy` refuses
   to start. To destroy such an environment on purpose, set `PROTECT_DATA=false`, deploy, then destroy.
+- **`AUDIT_OBJECT_LOCK=true`** (production only; needs `PROTECT_DATA=true`): S3 Object Lock for the staging bucket,
+  with no default retention, and each audit file written with a one-year governance retention (`s3.tf`; design:
+  Retention and audit, Tamper resistance). The deployer needs `s3:PutBucketObjectLockConfiguration`, in the deployer
+  policy since 1 December 2026: Operations adds it to an existing deployer role before the first such deploy. **It
+  can't be undone:** S3 never turns Object Lock off for a bucket, and setting it back to `false` only stops new audit
+  files getting a retention. **Tearing down production** then needs an account administrator with
+  `s3:BypassGovernanceRetention` to delete the audit files' versions (each with the bypass header) until a year after
+  the last audit write, or waiting out that year; `destroy` can't empty the bucket before then, even with
+  `PROTECT_DATA=false`. Never set it for `ucb-qa` or a personal environment.
 - **CollectionSpace servers must be HTTPS.** Each user's password is sent to them with every request, so
   `./bmu aws`, Terraform and the app all refuse an `http://` server; only the simulated CollectionSpace is HTTP.
 - **`REQUIRE_CLEAN=true`** (stage 2): `deploy`, `pause`, `resume` and `allow-my-ip` refuse a checkout with changes or
@@ -628,9 +637,10 @@ still try to read it (and fail with a 403 when you aren't signed in):
   `terraform -chdir=deploy/terraform/app output -raw alb_dns_name` after `./bmu aws init`), set `ORIGIN_DOMAIN` and `ORIGIN_CERTIFICATE_ARN` in the
   settings, and deploy. The load balancer then listens on 443 only and CloudFront checks the certificate. The hop
   from the load balancer to the web app stays HTTP inside the VPC.
-- **No Object Lock or CloudTrail for the audit files.** The roles can't delete them, and their versions are kept
-  for a year, but an administrator still can. Object Lock and CloudTrail data events come with the UC Berkeley
-  account: Object Lock would stop `./bmu aws destroy` from emptying a test account's bucket.
+- **Object Lock only in production, and no CloudTrail data events yet for the audit files.** The roles can't delete
+  them, and their versions are kept for a year, but without `AUDIT_OBJECT_LOCK` an administrator still can: it is
+  for production only, since it would stop `./bmu aws destroy` from emptying a test environment's bucket. CloudTrail
+  data events for audit writes wait on a decision with Operations (design: Open questions).
 - **No compression with `alb`.** CloudFront compressed answers; the load balancer doesn't, and the app doesn't
   either, so the built app's files arrive uncompressed (larger, not slower to matter on campus).
 - **60-second requests** (`cloudfront`). CloudFront waits at most 60 seconds for an answer (more needs a quota increase). A

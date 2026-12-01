@@ -28,6 +28,7 @@ locals {
     BMU_KMS_JOB_KEY_ID     = aws_kms_key.job.arn
     BMU_COOKIE_SECURE      = "true"
     BMU_ALWAYS_RUN_TIME    = tostring(var.always_run_time)
+    BMU_AUDIT_OBJECT_LOCK  = tostring(var.audit_object_lock)
     BMU_DEMO               = "false" # never in AWS
     # One read-only account per museum; only the web role may read them (iam.tf).
     BMU_READER_SECRET_IDS = jsonencode({ for m, secret in aws_secretsmanager_secret.reader : m => secret.arn })
