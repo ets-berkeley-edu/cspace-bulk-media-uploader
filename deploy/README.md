@@ -275,8 +275,12 @@ costs.
   exact provider version (6.67.0 now) for Macs and Linux.
 - **State.** Terraform's record of what it created lives in S3, in the same account:
   `s3://bmu-tfstate-<account>-<region>/bmu/<env>/registry.tfstate` and `app.tfstate`. The bucket is versioned
-  and private, and a lock file beside the state stops two applies at once. `./bmu aws` creates the bucket and
-  passes these settings to `terraform init`, so nothing account-specific is in the code.
+  and private, and a lock file beside the state stops two applies at once. `./bmu aws` passes these settings to
+  `terraform init`, so nothing account-specific is in the code. The bucket is shared by every BMU environment in the
+  account, and each environment's deployer may read and write only its own `bmu/<env>/` (PA2): an administrator of the
+  account makes the bucket and sets it to private and versioned (the first `./bmu aws` command with the account's
+  administrator profile does it: `personal-dev`'s, or `ADMIN_PROFILE` for `rehearsal-vpc`, `pipeline` and `ci-role`).
+  A deployer only checks it, and stops with a message if it isn't ready.
 - **One account only.** Each configuration is told the environment's account number and refuses to run against
   any other. `./bmu aws` also ignores access keys left in the shell, so only the profile's sign-in is used.
 - **Settings.** `./bmu aws` passes the environment's settings (`deploy/environments/`) as variables;
@@ -347,7 +351,7 @@ pipeline deploys it (step 6).
    but the new load balancer has a new DNS name: Operations repoints the name's record (BQ32).
 6. **The deploy pipeline** (testing checklist section 33). Three more sign-ins in UC Berkeley's account:
    - `rtl-BmuQaSettings`, a role that reads and writes only `/bmu-qa/settings/*` in SSM, never `REAL_DATA_ACCOUNT`
-     (`deploy/iam/bmu-qa-settings-policy.json`): a profile in `~/.aws/config` like `bmu-qa-deploy`'s, named in
+     (`deploy/iam/bmu-settings-policy.json` for `qa`): a profile in `~/.aws/config` like `bmu-qa-deploy`'s, named in
      `ucb-qa.local.conf` as `SETTINGS_PROFILE`. `settings push`, `settings set`, `pause` and `resume` run as it.
    - An administrator of the account, which Richard isn't: an Operations administrator runs `./bmu aws pipeline
      --env ucb-qa` once, from their own clone of the repository, with their own administrator sign-in and
@@ -450,14 +454,14 @@ person's computer, so that everyone who deploys it, and later the deploy pipelin
   (a rehearsal's VPC too): it refuses while any of its Terraform state holds resources, and asks you to type the environment's name. The
   files stay.
 - **The deployer only reads them.** Its policy allows `ssm:DescribeParameters` and `ssm:GetParameters` on
-  `parameter/bmu-*/settings/*`, nothing else in SSM. So in an environment with `SETTINGS=ssm`, a command that would
+  its environment's `parameter/bmu-<env>/settings/*`, nothing else in SSM. So in an environment with `SETTINGS=ssm`, a command that would
   save a setting stops and says what to change instead: `allow-my-ip` (it names the `settings set` command that adds
   the address to `ALLOWED_CIDRS`), and a first deploy with no `ALLOWED_CIDRS`. `rehearsal-vpc`, which runs as the
   administrator, saves the VPC's IDs to SSM as well as to the `.local.conf`.
 - **A role for the settings (`SETTINGS_PROFILE`).** Where the person deploying isn't the account's administrator
   (`ucb-qa`, in UC Berkeley's account), a role that can read and write only that environment's settings, and never
   `REAL_DATA_ACCOUNT`, pushes and shows them and sets `RUNNING`: `SETTINGS_PROFILE` in the `.local.conf` names its
-  profile (`deploy/iam/bmu-qa-settings-policy.json`, `deploy/iam/README.md`). Like the other profiles, it is always
+  profile (`deploy/iam/bmu-settings-policy.json`, filled in for the environment; `deploy/iam/README.md`). Like the other profiles, it is always
   read from the files. Without it, all of this is `ADMIN_PROFILE`'s.
 
 The values are private but not secret (the account number, Operations' VPC and subnets, the allowed ranges, the
@@ -554,8 +558,9 @@ by hand, as Operations will.
 1. **What Operations provides.** Sign in as the account's administrator (`aws sso login --profile bmu-personal`), then
    `./bmu aws rehearsal-vpc --env personal-rehearsal`. Terraform (`deploy/terraform/rehearsal`, state
    `bmu/devqar/rehearsal.tfstate`) makes a VPC with two public and two private subnets and a NAT gateway, and the role
-   `rehearsal-devqar-deployer` with the policy's parts as managed policies, exactly as `deploy/iam/split-policy.py`
-   makes them for Operations. It saves `VPC_ID`, `APP_SUBNET_IDS` and `LB_SUBNET_IDS` in `personal-rehearsal.local.conf` and prints the
+   `rehearsal-devqar-deployer` with the policy's parts for `devqar` as managed policies, exactly as
+   `deploy/iam/split-policy.py --env devqar` makes them (and as it makes `qa`'s and `prod`'s for Operations). It also
+   makes the account's Terraform state bucket, if there is none yet: the deployer may only read its settings. It saves `VPC_ID`, `APP_SUBNET_IDS` and `LB_SUBNET_IDS` in `personal-rehearsal.local.conf` and prints the
    deployer's profile for `~/.aws/config` (`bmu-rehearsal-deploy`, which signs in through `bmu-personal`, then
    takes the role).
 2. **The deploy, as the deployer.** `./bmu aws deploy --env personal-rehearsal`. Everything `./bmu aws` does for this
@@ -568,7 +573,7 @@ by hand, as Operations will.
    `./bmu aws rehearsal-vpc --env personal-rehearsal destroy` (refused while the BMU is still deployed).
 
 It costs about $3 a day while it exists, mostly the NAT gateway, which bills even while the BMU is paused. The role's
-name and its policies' don't start with `bmu-`: the policy lets the deployer change `bmu-*` roles. Applying the rehearsal
+name and its policies' don't start with `bmu-`: the policy lets the deployer change `bmu-<env>-*` roles. Applying the rehearsal
 is the administrator's alone; the deployer can't change its own role.
 
 ## CI's sign-in to ECR Public

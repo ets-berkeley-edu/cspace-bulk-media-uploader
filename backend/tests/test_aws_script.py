@@ -68,6 +68,13 @@ esac
 case "$*" in
   *"sts get-caller-identity"*) echo "$FAKE_ACCOUNT" ;;
   *"s3api head-bucket"*) exit "${FAKE_BUCKET_RC:-0}" ;;
+  # The state bucket's settings: private and versioned unless FAKE_BUCKET_READY=false. Setting them is logged, and fails
+  # with FAKE_BUCKET_SETUP_RC, as for a deployer, who may only read them.
+  *"s3api get-bucket-versioning"*) [ "${FAKE_BUCKET_READY:-true}" = false ] && echo Suspended || echo Enabled ;;
+  *"s3api get-public-access-block"*) printf 'True\tTrue\tTrue\tTrue\n' ;;
+  *"s3api create-bucket"*|*"s3api put-public-access-block"*|*"s3api put-bucket-"*)
+    echo "$(arg s3api "$@") as $(arg --profile "$@")" >> "$FAKE_LOG_DIR/state-bucket"
+    [ "${FAKE_BUCKET_SETUP_RC:-0}" = 0 ] || { echo "An error occurred (AccessDenied)" >&2; exit "$FAKE_BUCKET_SETUP_RC"; } ;;
   *"s3api head-object"*) exit "${FAKE_STATE_RC:-1}" ;;
   *"ecr get-login-password"*) echo token ;;
   *"dynamodb query"*) printf '%s\n' "$@" > "$FAKE_LOG_DIR/dynamodb-query"; echo "${FAKE_UNFINISHED_JOBS:-0}" ;;
@@ -312,6 +319,42 @@ def test_a_first_deploy_checks_nothing(tree):
     assert r.returncode == 0, r.stderr
     assert "Adding" not in r.stdout and tf_tenants(tree, "apply-app") == {"pahma": QA, "bampfa": BAMPFA}
     assert f"  pahma: {QA}" in r.stdout and f"  bampfa: {BAMPFA}" in r.stdout  # where jobs create real records
+
+
+# ---- the state bucket and the environment's name (PA2) ----------------------------------------------------------------
+
+def test_a_ready_state_bucket_is_only_read(tree):
+    """Each environment's deployer may change only its own state: the shared bucket's settings are read, never set."""
+    write_env(tree)
+    r = run(tree, "resume", museums=f"pahma={QA}")
+    assert r.returncode == 0, r.stderr
+    assert not (tree / "log" / "state-bucket").exists() and "Setting up the Terraform state bucket" not in r.stdout
+
+
+def test_a_state_bucket_that_isnt_ready_is_set_up_by_whoever_may(tree):
+    write_env(tree)
+    r = run(tree, "resume", museums=f"pahma={QA}", bucket_ready="false")  # as an administrator, or personal-dev's profile
+    assert r.returncode == 0, r.stderr
+    assert (tree / "log" / "state-bucket").read_text().split("\n")[:3] == [
+        "put-public-access-block as bmu-test", "put-bucket-versioning as bmu-test", "put-bucket-tagging as bmu-test"]
+
+
+@pytest.mark.parametrize("ready, bucket_rc", [("false", 0), ("true", 1)])  # not set up; not made at all
+def test_a_deployer_that_cant_set_up_the_state_bucket_is_sent_to_an_administrator(tree, ready, bucket_rc):
+    write_env(tree)
+    r = run(tree, "resume", museums=f"pahma={QA}", bucket_ready=ready, bucket_rc=bucket_rc, bucket_setup_rc=254)
+    assert r.returncode == 1
+    assert "An administrator of the" in r.stderr and "ADMIN_PROFILE" in r.stderr, r.stderr
+    assert not (tree / "log" / "terraform-apply-app").exists()
+
+
+@pytest.mark.parametrize("name", ["qa-x", "tfstate", "Prod", "p"])
+def test_an_environment_name_that_could_reach_another_environments_resources_is_refused(tree, name):
+    write_env(tree)
+    conf = tree / "deploy" / "environments" / "t.conf"
+    conf.write_text(conf.read_text().replace("BMU_ENV_NAME=dev", f"BMU_ENV_NAME={name}"))
+    r = run(tree, "plan")
+    assert r.returncode == 1 and "BMU_ENV_NAME must be 2 to 16 lowercase letters or digits" in r.stderr, r.stderr
 
 
 # ---- the takeover guard ---------------------------------------------------------------------------------------------
@@ -1260,7 +1303,7 @@ def test_in_a_pipeline_environment_pause_and_resume_set_running_for_the_pipeline
 
 def test_a_settings_profile_writes_the_settings_and_the_administrator_deletes_them(tree):
     """In UC Berkeley's account the person deploying isn't the account's administrator: a role that can write only the
-    environment's settings (SETTINGS_PROFILE; deploy/iam/bmu-qa-settings-policy.json) pushes them and pauses or
+    environment's settings (SETTINGS_PROFILE; deploy/iam/bmu-settings-policy.json, rendered for qa) pushes them and pauses or
     resumes, and the administrator, who made the pipeline, alone deletes them."""
     write_env(tree, museums=f"pahma={QA}", local_extra=SSM_LOCAL + "SETTINGS_PROFILE=bmu-settings\n")
     r = push(tree)

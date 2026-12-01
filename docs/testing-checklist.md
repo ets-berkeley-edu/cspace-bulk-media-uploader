@@ -1930,6 +1930,143 @@ records. Do steps 1 and 2 at the first deploy, and steps 3 to 5 after the first 
 
   Expected: `0` once the job is done (thumbnails of documents not yet in CollectionSpace may remain until then).
 
+## 44. The deployer policy split by environment (not run yet: about an hour in the personal account, then `ucb-qa` once Operations attaches QA's new policy)
+
+PA2 (decided 30 November 2026): QA and production share the cspace account, so each environment's deployer, and its
+pipeline's build role, gets a policy that reaches only that environment's resources (`deploy/iam/README.md`). Built
+on branch `feature/split-deployer-policy`. CI checks the policies themselves (`backend/tests/test_deploy.py`: every
+environment's fits in three parts, and QA's and production's never name each other's resources, tags or state). This
+section checks, in AWS, what only AWS shows: that one environment's deployer really is refused on the other's
+resources, and that everything a deploy needs still works with the narrower policy.
+
+Part A is in the personal account, with two rehearsal environments, `personal-rehearsal` (`devqar`) and
+`personal-rehearsal-prod` (`devprodr`). Part B is on `ucb-qa`, after Operations replaces `rtl-BmuQaDeployer`'s three
+managed policies with QA's new parts and re-applies `ucb-qa`'s pipeline root.
+
+**A. Two environments in the personal account**
+
+- [ ] **1. The parts.** Make each environment's policies from the template:
+
+  ```bash
+  python3 deploy/iam/split-policy.py --check
+  ```
+
+  Expected: one line per committed environment (`dev`, `devprodr`, `devqar`, `qa`), each `3 parts`, every number at
+  most 6144. Then make QA's and production's files, as Operations will attach them, and check that neither names the
+  other:
+
+  ```bash
+  python3 deploy/iam/split-policy.py --env qa && python3 deploy/iam/split-policy.py --env prod && grep -l 'bmu-prod' deploy/iam/out/bmu-qa-*; grep -l 'bmu-qa' deploy/iam/out/bmu-prod-*
+  ```
+
+  Expected: both commands list the files they wrote; the two `grep`s print nothing.
+- [ ] **2. Both rehearsals' VPCs and deployers.** Sign in as the account's administrator
+  (`aws sso login --profile bmu-personal`), then make each rehearsal's VPC and deployer role:
+
+  ```bash
+  ./bmu aws rehearsal-vpc --env personal-rehearsal
+  ```
+
+  ```bash
+  ./bmu aws rehearsal-vpc --env personal-rehearsal-prod
+  ```
+
+  Expected: each applies, prints a `[profile …]` section for `~/.aws/config` (`bmu-rehearsal-deploy` and
+  `bmu-rehearsal-prod-deploy`); add both. Each `.local.conf` needs its own `DOMAIN_NAME` in your Route 53 zone (a
+  different name for each).
+- [ ] **3. Both deploy, each as its own deployer.** Deploy each, as in section 24 (the first deploy stops at the
+  certificate's validation record; add it in Route 53, wait for `ISSUED`, deploy again, then add the name's record):
+
+  ```bash
+  ./bmu aws deploy --env personal-rehearsal
+  ```
+
+  ```bash
+  ./bmu aws deploy --env personal-rehearsal-prod
+  ```
+
+  Expected: both end with the app's address and no `AccessDenied`. An `AccessDenied` here is a permission the split
+  took away that a deploy needs: note the action and resource, and stop. Neither prints "Setting up the Terraform state
+  bucket" (the administrator set it up in step 2).
+- [ ] **4. Each deployer is refused on the other's resources.** As `devqar`'s deployer, try harmless changes to
+  `devprodr`'s resources, one of each kind. Each must fail with `AccessDenied` (or `AccessDeniedException`, or for S3
+  `403 Forbidden`); none changes anything if it's refused, and none does harm if it isn't:
+
+  ```bash
+  aws ecs update-service --profile bmu-rehearsal-deploy --cluster bmu-devprodr --service web --desired-count 1
+  ```
+
+  ```bash
+  aws s3 cp --profile bmu-rehearsal-deploy s3://bmu-tfstate-<account>-us-west-2/bmu/devprodr/app.tfstate - | head -c 100
+  ```
+
+  ```bash
+  aws ssm get-parameters --profile bmu-rehearsal-deploy --names /bmu-devprodr/settings/all --query 'InvalidParameters'
+  ```
+
+  ```bash
+  aws secretsmanager describe-secret --profile bmu-rehearsal-deploy --secret-id bmu-devprodr/cspace-reader/pahma
+  ```
+
+  ```bash
+  aws kms tag-resource --profile bmu-rehearsal-deploy --key-id alias/bmu-devprodr-job --tags TagKey=probe,TagValue=section44
+  ```
+
+  ```bash
+  aws dynamodb tag-resource --profile bmu-rehearsal-deploy --resource-arn arn:aws:dynamodb:us-west-2:<account>:table/bmu-devprodr-jobs --tags Key=probe,Value=section44
+  ```
+
+  Expected: every one refused. (`ssm get-parameters` reports a refusal as an error, not in `InvalidParameters`.) If
+  one succeeds, note which: the policy has a hole. Then the same commands the other way round, with
+  `--profile bmu-rehearsal-prod-deploy` and `devqar` in place of `devprodr`: every one refused too. Finally, one that
+  must work, the deployer's own environment:
+
+  ```bash
+  aws ecs describe-services --profile bmu-rehearsal-deploy --cluster bmu-devqar --services web --query 'services[0].status'
+  ```
+
+  Expected: `"ACTIVE"`.
+- [ ] **5. A deployer can't change the shared state bucket.** As `devqar`'s deployer:
+
+  ```bash
+  aws s3api put-bucket-versioning --profile bmu-rehearsal-deploy --bucket bmu-tfstate-<account>-us-west-2 --versioning-configuration Status=Suspended
+  ```
+
+  Expected: `AccessDenied`. (Run as the administrator, this would suspend versioning: don't.)
+- [ ] **6. Afterwards.** Destroy both, each as its deployer, then their VPCs as the administrator:
+
+  ```bash
+  ./bmu aws destroy --env personal-rehearsal-prod && ./bmu aws rehearsal-vpc --env personal-rehearsal-prod destroy
+  ```
+
+  ```bash
+  ./bmu aws destroy --env personal-rehearsal && ./bmu aws rehearsal-vpc --env personal-rehearsal destroy
+  ```
+
+  Expected: both destroyed; the NAT gateways are gone (about $3 a day each while they exist).
+
+**B. `ucb-qa`, after Operations attaches QA's policy**
+
+Before you start: the pull request is merged, and Operations has replaced `rtl-BmuQaDeployer`'s three managed
+policies with `deploy/iam/out/bmu-qa-deployer-policy-part1.json` to `-part3.json` (step 1 makes them) and re-applied
+`ucb-qa`'s pipeline root (`./bmu aws pipeline --env ucb-qa`, as for section 33), so its build role has them too.
+`rtl-BmuQaSettings` doesn't change: QA's settings policy is the same as before.
+
+- [ ] **7. QA's resources carry the environment tag.** The new policy changes a resource only if it is tagged
+  `environment=qa`. Terraform's default tags have set it since October 2026, before `ucb-qa`'s first deploy; check it
+  in QA's state, which the deployer may read:
+
+  ```bash
+  aws s3 cp --profile bmu-qa-deploy s3://bmu-tfstate-<account>-us-west-2/bmu/qa/app.tfstate - | python3 -c 'import json, sys; s = json.load(sys.stdin); print([r["type"] + "." + r["name"] for r in s["resources"] if r["mode"] == "managed" for i in r["instances"] if "tags_all" in i["attributes"] and (i["attributes"]["tags_all"] or {}).get("environment") != "qa"])'
+  ```
+
+  Expected: `[]`. Anything listed would be refused to the new policy: note it before the next step.
+- [ ] **8. A run with no changes.** Start the Deploy workflow from `main` for `ucb-qa` at the commit already deployed.
+  Expected: the plan job passes with no changes, so the apply job is skipped, and the build's log has no
+  `AccessDenied` and no "Setting up the Terraform state bucket".
+- [ ] **9. A deploy.** The next real `ucb-qa` deploy through the pipeline (any merged change). Expected: it applies
+  with no `AccessDenied`, and `./bmu aws status --env ucb-qa` shows the app healthy.
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.

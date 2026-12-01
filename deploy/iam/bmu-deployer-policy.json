@@ -86,7 +86,8 @@
       ],
       "Condition": {
         "StringEquals": {
-          "aws:RequestTag/project": "bmu"
+          "aws:RequestTag/project": "bmu",
+          "aws:RequestTag/environment": "@ENV@"
         }
       }
     },
@@ -108,7 +109,8 @@
       ],
       "Condition": {
         "StringEquals": {
-          "aws:ResourceTag/project": "bmu"
+          "aws:ResourceTag/project": "bmu",
+          "aws:ResourceTag/environment": "@ENV@"
         }
       }
     },
@@ -125,7 +127,8 @@
       ],
       "Condition": {
         "StringEquals": {
-          "aws:RequestTag/project": "bmu"
+          "aws:RequestTag/project": "bmu",
+          "aws:RequestTag/environment": "@ENV@"
         }
       }
     },
@@ -151,7 +154,8 @@
       ],
       "Condition": {
         "StringEquals": {
-          "aws:RequestTag/project": "bmu"
+          "aws:RequestTag/project": "bmu",
+          "aws:RequestTag/environment": "@ENV@"
         }
       }
     },
@@ -167,7 +171,8 @@
       ],
       "Condition": {
         "StringEquals": {
-          "aws:ResourceTag/project": "bmu"
+          "aws:ResourceTag/project": "bmu",
+          "aws:ResourceTag/environment": "@ENV@"
         }
       }
     },
@@ -217,7 +222,8 @@
       ],
       "Condition": {
         "StringEquals": {
-          "aws:ResourceTag/project": "bmu"
+          "aws:ResourceTag/project": "bmu",
+          "aws:ResourceTag/environment": "@ENV@"
         }
       }
     },
@@ -232,14 +238,15 @@
         "elasticloadbalancing:CreateTargetGroup"
       ],
       "Resource": [
-        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:targetgroup/bmu-*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:listener/app/bmu-*/*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:listener-rule/app/bmu-*/*/*/*"
+        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@-*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:targetgroup/bmu-@ENV@-*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:listener/app/bmu-@ENV@-*/*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:listener-rule/app/bmu-@ENV@-*/*/*/*"
       ],
       "Condition": {
         "StringEquals": {
-          "aws:RequestTag/project": "bmu"
+          "aws:RequestTag/project": "bmu",
+          "aws:RequestTag/environment": "@ENV@"
         }
       }
     },
@@ -265,14 +272,15 @@
         "elasticloadbalancing:SetSubnets"
       ],
       "Resource": [
-        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:targetgroup/bmu-*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:listener/app/bmu-*/*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:listener-rule/app/bmu-*/*/*/*"
+        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@-*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:targetgroup/bmu-@ENV@-*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:listener/app/bmu-@ENV@-*/*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:listener-rule/app/bmu-@ENV@-*/*/*/*"
       ],
       "Condition": {
         "StringEquals": {
-          "aws:ResourceTag/project": "bmu"
+          "aws:ResourceTag/project": "bmu",
+          "aws:ResourceTag/environment": "@ENV@"
         }
       }
     },
@@ -283,7 +291,7 @@
         "elasticloadbalancing:SetWebAcl"
       ],
       "Resource": [
-        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-*/*"
+        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@-*/*"
       ]
     },
     {
@@ -313,10 +321,10 @@
         "ecs:UpdateService"
       ],
       "Resource": [
-        "arn:aws:ecs:us-west-2:*:cluster/bmu-*",
-        "arn:aws:ecs:us-west-2:*:service/bmu-*/*",
-        "arn:aws:ecs:us-west-2:*:task/bmu-*/*",
-        "arn:aws:ecs:us-west-2:*:task-definition/bmu-*:*"
+        "arn:aws:ecs:us-west-2:*:cluster/bmu-@ENV@",
+        "arn:aws:ecs:us-west-2:*:service/bmu-@ENV@/*",
+        "arn:aws:ecs:us-west-2:*:task/bmu-@ENV@/*",
+        "arn:aws:ecs:us-west-2:*:task-definition/bmu-@ENV@-*:*"
       ]
     },
     {
@@ -346,7 +354,8 @@
         "ecr:UploadLayerPart"
       ],
       "Resource": [
-        "arn:aws:ecr:us-west-2:*:repository/bmu-*"
+        "arn:aws:ecr:us-west-2:*:repository/bmu-@ENV@",
+        "arn:aws:ecr:us-west-2:*:repository/bmu-@ENV@-*"
       ]
     },
     {
@@ -361,7 +370,8 @@
       ],
       "Condition": {
         "StringEquals": {
-          "aws:RequestTag/project": "bmu"
+          "aws:RequestTag/project": "bmu",
+          "aws:RequestTag/environment": "@ENV@"
         }
       }
     },
@@ -378,7 +388,8 @@
       ],
       "Condition": {
         "StringEquals": {
-          "aws:ResourceTag/project": "bmu"
+          "aws:ResourceTag/project": "bmu",
+          "aws:ResourceTag/environment": "@ENV@"
         }
       }
     },
@@ -397,9 +408,9 @@
         "wafv2:UpdateWebACL"
       ],
       "Resource": [
-        "arn:aws:wafv2:us-west-2:*:regional/webacl/bmu-*/*",
+        "arn:aws:wafv2:us-west-2:*:regional/webacl/bmu-@ENV@/*",
         "arn:aws:wafv2:us-west-2:*:regional/managedruleset/*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-*/*"
+        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@-*/*"
       ]
     },
     {
@@ -436,8 +447,9 @@
         "logs:UntagResource"
       ],
       "Resource": [
-        "arn:aws:logs:*:*:log-group:/bmu/*",
-        "arn:aws:logs:*:*:log-group:aws-waf-logs-bmu-*"
+        "arn:aws:logs:*:*:log-group:/bmu/@ENV@/*",
+        "arn:aws:logs:*:*:log-group:aws-waf-logs-bmu-@ENV@",
+        "arn:aws:logs:*:*:log-group:aws-waf-logs-bmu-@ENV@:*"
       ]
     },
     {
@@ -459,7 +471,7 @@
         "dynamodb:UpdateTimeToLive"
       ],
       "Resource": [
-        "arn:aws:dynamodb:us-west-2:*:table/bmu-*"
+        "arn:aws:dynamodb:us-west-2:*:table/bmu-@ENV@-*"
       ]
     },
     {
@@ -472,7 +484,8 @@
       "Resource": "*",
       "Condition": {
         "StringEquals": {
-          "aws:RequestTag/project": "bmu"
+          "aws:RequestTag/project": "bmu",
+          "aws:RequestTag/environment": "@ENV@"
         }
       }
     },
@@ -502,7 +515,8 @@
       "Resource": "arn:aws:kms:us-west-2:*:key/*",
       "Condition": {
         "StringEquals": {
-          "aws:ResourceTag/project": "bmu"
+          "aws:ResourceTag/project": "bmu",
+          "aws:ResourceTag/environment": "@ENV@"
         }
       }
     },
@@ -515,7 +529,7 @@
         "kms:UpdateAlias"
       ],
       "Resource": [
-        "arn:aws:kms:us-west-2:*:alias/bmu-*"
+        "arn:aws:kms:us-west-2:*:alias/bmu-@ENV@-*"
       ]
     },
     {
@@ -536,7 +550,7 @@
         "secretsmanager:UpdateSecretVersionStage"
       ],
       "Resource": [
-        "arn:aws:secretsmanager:us-west-2:*:secret:bmu-*"
+        "arn:aws:secretsmanager:us-west-2:*:secret:bmu-@ENV@/*"
       ]
     },
     {
@@ -546,27 +560,32 @@
         "ssm:GetParameters"
       ],
       "Resource": [
-        "arn:aws:ssm:us-west-2:*:parameter/bmu-*/settings/*"
+        "arn:aws:ssm:us-west-2:*:parameter/bmu-@ENV@/settings/*"
+      ]
+    },
+    {
+      "Sid": "TerraformStateBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucketLocation",
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetBucketVersioning",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::bmu-tfstate-*"
       ]
     },
     {
       "Sid": "TerraformState",
       "Effect": "Allow",
       "Action": [
-        "s3:CreateBucket",
         "s3:DeleteObject",
-        "s3:GetBucket*",
-        "s3:GetBucketPublicAccessBlock",
         "s3:GetObject",
-        "s3:ListBucket",
-        "s3:PutBucketPublicAccessBlock",
-        "s3:PutBucketTagging",
-        "s3:PutBucketVersioning",
         "s3:PutObject"
       ],
       "Resource": [
-        "arn:aws:s3:::bmu-tfstate-*",
-        "arn:aws:s3:::bmu-tfstate-*/*"
+        "arn:aws:s3:::bmu-tfstate-*/bmu/@ENV@/*"
       ]
     },
     {
@@ -596,8 +615,8 @@
         "s3:PutObjectTagging"
       ],
       "Resource": [
-        "arn:aws:s3:::bmu-*",
-        "arn:aws:s3:::bmu-*/*"
+        "arn:aws:s3:::bmu-@ENV@-*",
+        "arn:aws:s3:::bmu-@ENV@-*/*"
       ]
     },
     {
@@ -620,7 +639,7 @@
         "iam:UpdateRole"
       ],
       "Resource": [
-        "arn:aws:iam::*:role/bmu-*"
+        "arn:aws:iam::*:role/bmu-@ENV@-*"
       ]
     },
     {
@@ -631,7 +650,7 @@
         "iam:DetachRolePolicy"
       ],
       "Resource": [
-        "arn:aws:iam::*:role/bmu-*"
+        "arn:aws:iam::*:role/bmu-@ENV@-*"
       ],
       "Condition": {
         "ArnEquals": {
@@ -646,7 +665,7 @@
         "iam:PassRole"
       ],
       "Resource": [
-        "arn:aws:iam::*:role/bmu-*"
+        "arn:aws:iam::*:role/bmu-@ENV@-*"
       ],
       "Condition": {
         "StringEquals": {

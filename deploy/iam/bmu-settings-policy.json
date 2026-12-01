@@ -10,7 +10,7 @@
       "Resource": "*"
     },
     {
-      "Sid": "QaSettings",
+      "Sid": "@Env@Settings",
       "Effect": "Allow",
       "Action": [
         "ssm:AddTagsToResource",
@@ -19,7 +19,7 @@
         "ssm:PutParameter"
       ],
       "Resource": [
-        "arn:aws:ssm:us-west-2:*:parameter/bmu-qa/settings/*"
+        "arn:aws:ssm:us-west-2:*:parameter/bmu-@ENV@/settings/*"
       ]
     },
     {
@@ -31,7 +31,7 @@
         "ssm:PutParameter"
       ],
       "Resource": [
-        "arn:aws:ssm:*:*:parameter/bmu-qa/settings/REAL_DATA_ACCOUNT"
+        "arn:aws:ssm:*:*:parameter/bmu-@ENV@/settings/REAL_DATA_ACCOUNT"
       ]
     }
   ]
