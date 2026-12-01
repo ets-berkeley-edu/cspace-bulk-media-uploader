@@ -46,7 +46,8 @@ resource "aws_iam_role_policy_attachment" "execution" {
 }
 
 # What each task role may do with the BMU's data (design: Concurrency, IAM and security). Each role gets only the
-# actions its code uses; backend/tests/test_deploy.py checks the two lists against this file.
+# actions its code uses; backend/tests/test_deploy.py checks the two lists against this file, and every backend test
+# checks each AWS call it sees a role make against that role's statements here (backend/tests/aws_calls.py).
 #
 #               web app                                   worker
 #   jobs        read and write                            read and write

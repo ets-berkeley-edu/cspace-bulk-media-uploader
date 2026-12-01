@@ -2,6 +2,7 @@
 
 Design: Finished jobs and error messages; Fixing a job after a run; State rules; Deleting a job.
 """
+from aws_calls import as_role
 from bmu.cspace import CSpaceError
 from bmu.failures import catalog, classify, needs_fix
 from bmu.storage import now
@@ -802,7 +803,8 @@ def test_deleting_a_queued_job_first_takes_it_out_of_the_workers_reach(api, logi
     # the worker claims the job between the web app's read and its delete: the delete must not go ahead
     real = services.storage.begin_delete
     def claimed_first(*a, **k):
-        assert services.storage.claim_job(job, {"status": "Running"})
+        with as_role("worker"):  # the worker's claim, made here inside the web app's request
+            assert services.storage.claim_job(job, {"status": "Running"})
         return real(*a, **k)
     monkeypatch.setattr(services.storage, "begin_delete", claimed_first)
     assert api.delete(f"/api/jobs/{job}").status_code == 409
