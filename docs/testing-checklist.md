@@ -1570,7 +1570,8 @@ Operations administrator ran step 5 from their own clone, not on Richard's compu
   push`, then the pipeline); nothing changed.
 
 Not tested here: the settings role's `Deny` on `/bmu-qa/settings/REAL_DATA_ACCOUNT` (nothing in this section writes
-that setting as that role). GitHub's notice on the runs, that `ubuntu-latest` moves to Ubuntu 26, concerns every
+that setting as that role). Checked separately on 1 December 2026: `aws ssm put-parameter` on it as `rtl-BmuQaSettings`
+was refused (`AccessDenied`, an explicit deny), and nothing changed. GitHub's notice on the runs, that `ubuntu-latest` moves to Ubuntu 26, concerns every
 workflow, not this one.
 
 ## 34. The Selenium tests: Demo tools (16 November 2026; 10 minutes)
