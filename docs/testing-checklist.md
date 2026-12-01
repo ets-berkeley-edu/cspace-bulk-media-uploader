@@ -1799,7 +1799,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: the plan job ends with no changes to the app from the settings (an image change only if `main` moved),
   so the build read the same values from the document as before. (No changes in either part; nothing to approve.)
 
-## 42. The web app's and worker's permissions: the actions not yet run on ucb-qa (30 November 2026; about 20 minutes, on ucb-qa)
+## 42. The web app's and worker's permissions: the actions not yet run on ucb-qa (steps 1 to 4 done 1 December 2026; about 20 minutes, on ucb-qa)
 
 The design's "Blocking production" item *Exercise the separate role permissions in AWS*: the web app and the worker
 each have only the permissions their code uses, and an action that needs one they lack fails with `AccessDenied` only
@@ -1826,21 +1826,31 @@ cd <your clone> && ./bmu aws logs web --env ucb-qa
 cd <your clone> && ./bmu aws logs worker --env ucb-qa
 ```
 
-- [ ] **1. Delete a document.** Make a draft with about 10 synthetic files, one of them a TIFF, and let the uploads
+- [x] **1. Delete a document.** Make a draft with about 10 synthetic files, one of them a TIFF, and let the uploads
   and thumbnails finish. In the editor, delete one document (its **Delete document** button,
   `document-<n>-delete-btn`, then confirm). Expected: the document is gone from the draft, and the web log has no
-  `AccessDenied` (the staged file and its thumbnail are deleted from S3).
-- [ ] **2. Edit a queued job.** Submit the draft. In the Job queue, choose **Edit** on it (`job-<id>-edit-btn`).
+  `AccessDenied` (the staged file and its thumbnail are deleted from S3). (1 December 2026: a draft of 10 files,
+  every upload and thumbnail `200`; the delete answered `200`. A delete S3 refuses answers `500`, and versions it
+  can't list log "could not list the versions of a staged object": neither appeared.)
+- [x] **2. Edit a queued job.** Submit the draft. In the Job queue, choose **Edit** on it (`job-<id>-edit-btn`).
   Expected: it opens in the editor as a draft again, with its documents. Submit it again; it's back in the queue.
-  No `AccessDenied`.
-- [ ] **3. Cancel a run.** Choose **Run now** on the job (`job-<id>-run-now-btn`), and once its first document is
+  No `AccessDenied`. (1 December 2026: Submit, Edit and Submit again, each `200`, with the draft's 9 documents.)
+- [x] **3. Cancel a run.** Choose **Run now** on the job (`job-<id>-run-now-btn`), and once its first document is
   done, **Cancel run** (`job-<id>-cancel-run-btn`). Expected: the worker finishes the document in progress and stops;
   the job is Needs attention, its run's code `cancelled` (Run cancelled), with who cancelled and when. No
-  `AccessDenied` in either log. Note the CSIDs of the records it made.
-- [ ] **4. Delete a job.** **Delete** the cancelled job (`job-<id>-delete-btn`, then **Delete job**). Expected:
+  `AccessDenied` in either log. Note the CSIDs of the records it made. (1 December 2026: the run took under 2 seconds
+  a document, so the cancel came only after the sixth; the worker had started the seventh 20 milliseconds before
+  it, finished that one and stopped, leaving the last two of 9 untouched. 7 Media records with their 14 Relations, no new Object, every CollectionSpace call `200` or `201`; the worker
+  deleted each finished document's staged file with no "could not delete staged file". One thumbnail asked for just
+  after its document finished answered `404`, as in section 23: the staged thumbnail is deleted once the file is in
+  CollectionSpace. Note the CSIDs before step 4: deleting the job removes the page that lists them.)
+- [x] **4. Delete a job.** **Delete** the cancelled job (`job-<id>-delete-btn`, then **Delete job**). Expected:
   "Deleted the job.", and it's gone from the Job queue. No `AccessDenied` in the web log (its rows, staged files and
-  thumbnails are deleted; the records it made in PAHMA QA stay, as designed).
-- [ ] **5. Clean up.** Remove the records from step 3 in PAHMA QA by hand.
+  thumbnails are deleted; the records it made in PAHMA QA stay, as designed). (1 December 2026: the delete answered
+  `200`, with no warning in the log. No `AccessDenied`, warning or traceback in either log from sign-in to here.)
+- [ ] **5. Clean up.** Remove the records from step 3 in PAHMA QA by hand. Without their CSIDs, find them in PAHMA
+  QA's Media by identification number (the job's Object numbers) and creation time: earlier runs may have made
+  records with the same numbers.
 
 ## Not tests, but still open
 
