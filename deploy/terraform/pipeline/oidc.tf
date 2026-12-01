@@ -12,7 +12,7 @@ locals {
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
 }
 
-# One per account (BP9): in UC Berkeley's account, Serena's pipeline made it, and ./bmu aws pipeline uses that one.
+# One per account (BP9): in UC Berkeley's account, Operations owns it (outside both apps' Terraform), and ./bmu aws pipeline uses it.
 resource "aws_iam_openid_connect_provider" "github" {
   count          = var.create_oidc_provider ? 1 : 0
   url            = "https://${local.github_oidc}"

@@ -484,8 +484,8 @@ never reach the public repository's Actions logs.
   changing any SSM parameter and writing the pipeline's, the rehearsal's or CI's Terraform state; the log group
   `/pipeline/bmu-<env>`, kept a year; and the private bucket `pipeline-bmu-<env>-plans-<account>-<region>`, whose
   plans are deleted after 7 days. Its state is `bmu/<BMU_ENV_NAME>/pipeline.tfstate`. GitHub's OIDC provider is made
-  only where the account has none; in UC Berkeley's account, Serena's pipeline made it, so destroying Serena's
-  pipeline there needs the provider handed over first.
+  only where the account has none; in UC Berkeley's account, Operations owns it, outside both apps' Terraform
+  (since 1 December 2026), so the pipeline uses it.
 - `deploy/pipeline/`: the buildspecs, `prepare.sh` (Terraform at CI's version, checked against its SHA256; the commit
   checked to be on `main`) and `run-build.sh` (what the workflow's jobs run: it starts a build, waits, and reads only
   its exported counts).
