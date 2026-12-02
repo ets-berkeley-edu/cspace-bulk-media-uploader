@@ -15,21 +15,30 @@ def by_file(rows):
 
 def test_rules_read_the_object_record():
     cfg = load_tenant("pahma").sensitivity
-    xml = (b'<document><a:collectionobjects_common xmlns:a="x"><responsibleDepartments><responsibleDepartment>Human Remains'
-           b'</responsibleDepartment></responsibleDepartments></a:collectionobjects_common><b:collectionobjects_pahma xmlns:b="y">'
-           b'<pahmaObjectStatusList><pahmaObjectStatus>culturally sensitive</pahmaObjectStatus></pahmaObjectStatusList>'
-           b'<accessRestrictionGroupList><accessRestrictionGroup><accessRestrictionType>publication</accessRestrictionType>'
-           b'<accessRestrictionLevel>preference</accessRestrictionLevel></accessRestrictionGroup></accessRestrictionGroupList>'
-           b'</b:collectionobjects_pahma></document>')
+    status = TERM.format(vocabulary="pahmaObjectStatuses", key="s1", name="culturally sensitive")
+    department = TERM.format(vocabulary="pahmaTmsLegacyDepartments", key="d1", name="Human Remains")
+    xml = PAHMA_OBJECT.format(
+        pahma=(f"<pahmaObjectStatusList><pahmaObjectStatus>{status}</pahmaObjectStatus></pahmaObjectStatusList>"
+               f"<pahmaTmsLegacyDepartment>{department}</pahmaTmsLegacyDepartment>"),
+        anthropology=("<accessRestrictionGroupList><accessRestrictionGroup><accessRestrictionType>publicationRestriction"
+                      "</accessRestrictionType><accessRestrictionLevel>preference</accessRestrictionLevel>"
+                      "</accessRestrictionGroup></accessRestrictionGroupList>")).encode()
     out = evaluate(cfg, xml)
     assert out["hides"] and out["protect"] == ["culturally sensitive object in the Human Remains department"]
     assert out["warn"] == []  # a soft signal doesn't matter once protected
     # type and level must match within the same restriction entry
-    mixed = (b'<d><accessRestrictionGroup><accessRestrictionType>display/visual</accessRestrictionType><accessRestrictionLevel>preference'
-             b'</accessRestrictionLevel></accessRestrictionGroup><accessRestrictionGroup><accessRestrictionType>loan</accessRestrictionType>'
-             b'<accessRestrictionLevel>restriction</accessRestrictionLevel></accessRestrictionGroup></d>')
+    mixed = (b'<d><accessRestrictionGroup><accessRestrictionType>displayVisualRestriction</accessRestrictionType>'
+             b'<accessRestrictionLevel>preference</accessRestrictionLevel></accessRestrictionGroup><accessRestrictionGroup>'
+             b'<accessRestrictionType>lendingRestriction</accessRestrictionType><accessRestrictionLevel>restriction'
+             b'</accessRestrictionLevel></accessRestrictionGroup></d>')
     out = evaluate(cfg, mixed)
     assert out["protect"] == [] and out["warn"]
+    # the shape fakecspace 0.3.0 sent no longer counts: responsibleDepartment, and the type's label
+    old = (b'<d><responsibleDepartments><responsibleDepartment>Human Remains</responsibleDepartment>'
+           b'</responsibleDepartments><pahmaObjectStatusList><pahmaObjectStatus>culturally sensitive</pahmaObjectStatus>'
+           b'</pahmaObjectStatusList><accessRestrictionGroup><accessRestrictionType>display/visual</accessRestrictionType>'
+           b'<accessRestrictionLevel>restriction</accessRestrictionLevel></accessRestrictionGroup></d>')
+    assert evaluate(cfg, old) == {"protect": [], "warn": [], "hides": False}
 
 
 PAHMA_OBJECT = ('<document name="collectionobjects">'
