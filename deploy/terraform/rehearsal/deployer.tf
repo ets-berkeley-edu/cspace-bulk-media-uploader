@@ -39,3 +39,11 @@ resource "aws_iam_role_policy" "simulator_dns" {
   role   = aws_iam_role.deployer.id
   policy = file("${path.module}/../../iam/bmu-simulator-dns-policy.json")
 }
+
+# The app roles' permissions boundary, made here as Operations makes it in UC Berkeley's account, under the name the
+# deployer policy requires (rtl-Bmu<Env>RoleBoundary). The deployer can't change it: it may only set it on bmu-<env>-*
+# roles, and has no permission on any managed policy.
+resource "aws_iam_policy" "role_boundary" {
+  name   = "rtl-Bmu${title(var.env_name)}RoleBoundary"
+  policy = var.role_boundary_policy
+}

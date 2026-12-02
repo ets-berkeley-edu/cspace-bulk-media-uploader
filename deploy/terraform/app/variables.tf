@@ -166,6 +166,12 @@ variable "protect_data" {
   default     = false
 }
 
+variable "role_boundary" {
+  description = "true puts the environment's permissions boundary, the managed policy rtl-Bmu<Env>RoleBoundary (deploy/iam/bmu-role-boundary-policy.json, which Operations creates, or the rehearsal's root), on the web, worker and execution roles, so that what they can do never reaches past this environment's resources, whatever a deployer writes in their policies (PA2). Where the deployer has the BMU's deployer policy it must be true: that policy lets it create and change bmu-<env>-* roles only with that boundary."
+  type        = bool
+  default     = false
+}
+
 variable "audit_object_lock" {
   description = "true turns on S3 Object Lock for the staging bucket, and the app writes each audit file with a one-year governance retention (s3.tf; design: Retention and audit, Tamper resistance). For production only: once on, S3 never turns Object Lock off for that bucket, and its audit files can't be deleted for a year without s3:BypassGovernanceRetention. Needs protect_data."
   type        = bool

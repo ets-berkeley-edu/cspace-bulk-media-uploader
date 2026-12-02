@@ -360,6 +360,35 @@ def test_an_environment_name_that_could_reach_another_environments_resources_is_
     assert r.returncode == 1 and "BMU_ENV_NAME must be 2 to 16 lowercase letters or digits" in r.stderr, r.stderr
 
 
+def test_the_roles_boundary_is_passed_to_terraform(tree):
+    write_env(tree)
+    conf = tree / "deploy" / "environments" / "t.conf"
+    r = run(tree, "plan", museums=f"pahma={QA}")
+    assert r.returncode == 0, r.stderr
+    assert tf_args(tree, "plan-app")["role_boundary"] == "false"  # personal-dev: its administrator deploys it
+    conf.write_text(conf.read_text() + "ROLE_BOUNDARY=true\n")
+    r = run(tree, "plan", museums=f"pahma={QA}")
+    assert r.returncode == 0, r.stderr
+    assert tf_args(tree, "plan-app")["role_boundary"] == "true"
+
+
+@pytest.mark.parametrize("line", ["REHEARSAL=true"])
+def test_an_environment_deployed_with_the_deployer_policy_needs_its_roles_boundary(tree, line):
+    """That policy changes bmu-<env>-* roles only with their permissions boundary (PA2): without it, the first deploy
+    would fail with AccessDenied part way, so it stops first."""
+    write_env(tree)
+    conf = tree / "deploy" / "environments" / "t.conf"
+    conf.write_text(conf.read_text() + line + "\n")
+    r = run(tree, "plan")
+    assert r.returncode == 1 and "add ROLE_BOUNDARY=true to" in r.stderr, r.stderr
+
+
+def test_the_roles_boundary_goes_only_in_the_committed_file(tree):
+    write_env(tree, local_extra="ROLE_BOUNDARY=false\n")
+    r = run(tree, "plan")
+    assert r.returncode == 1 and "ROLE_BOUNDARY go only in" in r.stderr, r.stderr
+
+
 # ---- the takeover guard ---------------------------------------------------------------------------------------------
 
 def test_first_use_with_no_state_in_the_account_asks_only_for_the_account(tree):
@@ -1317,6 +1346,8 @@ def test_status_says_where_the_settings_are(tree):
 def test_a_rehearsals_settings_can_be_deleted_once_its_vpc_is_gone(tree):
     """rehearsal-vpc destroy removes VPC_ID (and the subnets); settings delete comes after it (checklist section 31)."""
     local = write_env(tree, local_extra=SSM_LOCAL + 'REHEARSAL=true\nVPC_ID="vpc-0abc"\nAPP_SUBNET_IDS="subnet-0a,subnet-0b"\n')
+    conf = tree / "deploy" / "environments" / "t.conf"
+    conf.write_text(conf.read_text() + "ROLE_BOUNDARY=true\n")  # a rehearsal's deployer has the deployer policy
     push(tree)
     for key in ("VPC_ID", "APP_SUBNET_IDS"):
         ops_edit(tree, key)

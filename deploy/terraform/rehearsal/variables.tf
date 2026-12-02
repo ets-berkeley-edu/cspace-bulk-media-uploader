@@ -45,3 +45,15 @@ variable "policy_parts" {
     error_message = "Each of policy_parts is a policy document of at most 6,144 characters (deploy/iam/split-policy.py)."
   }
 }
+
+# The app roles' permissions boundary, as Operations creates it in UC Berkeley's account: ./bmu aws makes it with
+# deploy/iam/split-policy.py --env <env_name> --boundary-json.
+variable "role_boundary_policy" {
+  description = "The environment's permissions boundary for its app roles (a policy document, JSON), from deploy/iam/split-policy.py --env <env_name> --boundary-json."
+  type        = string
+
+  validation {
+    condition     = length(var.role_boundary_policy) <= 6144 && can(jsondecode(var.role_boundary_policy).Statement)
+    error_message = "role_boundary_policy is a policy document of at most 6,144 characters (deploy/iam/split-policy.py)."
+  }
+}

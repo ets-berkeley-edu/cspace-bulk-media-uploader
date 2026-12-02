@@ -38,6 +38,7 @@ variables {
     "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"B\",\"Effect\":\"Allow\",\"Action\":\"ecr:DescribeRegistry\",\"Resource\":\"*\"}]}",
     "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"C\",\"Effect\":\"Allow\",\"Action\":\"kms:ListKeys\",\"Resource\":\"*\"}]}",
   ]
+  role_boundary_policy = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Tables\",\"Effect\":\"Allow\",\"Action\":\"dynamodb:GetItem\",\"Resource\":\"arn:aws:dynamodb:us-west-2:*:table/bmu-devqar-*\"}]}"
 }
 
 run "a_vpc_like_operations" {
@@ -80,6 +81,11 @@ run "a_deployer_with_only_the_policys_parts" {
   assert {
     condition     = !startswith(aws_iam_role_policy.simulator_dns.name, "bmu-") && alltrue([for st in jsondecode(aws_iam_role_policy.simulator_dns.policy).Statement : alltrue([for a in st.Action : startswith(a, "route53:") || startswith(a, "servicediscovery:")])])
     error_message = "Only the rehearsal's role gets the simulator's Route 53 and Cloud Map permissions, and nothing else with them."
+  }
+
+  assert {
+    condition     = aws_iam_policy.role_boundary.name == "rtl-BmuDevqarRoleBoundary" && aws_iam_policy.role_boundary.policy == var.role_boundary_policy
+    error_message = "The app roles' boundary is made unchanged, under the name the deployer policy requires: rtl-Bmu<Env>RoleBoundary."
   }
 
   assert {

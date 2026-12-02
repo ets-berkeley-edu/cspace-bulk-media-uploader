@@ -623,7 +623,6 @@
       "Sid": "Roles",
       "Effect": "Allow",
       "Action": [
-        "iam:CreateRole",
         "iam:DeleteRole",
         "iam:DeleteRolePolicy",
         "iam:GetRole",
@@ -632,7 +631,6 @@
         "iam:ListInstanceProfilesForRole",
         "iam:ListRolePolicies",
         "iam:ListRoleTags",
-        "iam:PutRolePolicy",
         "iam:TagRole",
         "iam:UntagRole",
         "iam:UpdateAssumeRolePolicy",
@@ -641,6 +639,23 @@
       "Resource": [
         "arn:aws:iam::*:role/bmu-@ENV@-*"
       ]
+    },
+    {
+      "Sid": "RolesOnlyWithTheBoundary",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:PutRolePermissionsBoundary",
+        "iam:PutRolePolicy"
+      ],
+      "Resource": [
+        "arn:aws:iam::*:role/bmu-@ENV@-*"
+      ],
+      "Condition": {
+        "ArnEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::*:policy/rtl-Bmu@Env@RoleBoundary"
+        }
+      }
     },
     {
       "Sid": "RolesAttachOnlyEcsExecution",
@@ -654,7 +669,8 @@
       ],
       "Condition": {
         "ArnEquals": {
-          "iam:PolicyARN": "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+          "iam:PolicyARN": "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy",
+          "iam:PermissionsBoundary": "arn:aws:iam::*:policy/rtl-Bmu@Env@RoleBoundary"
         }
       }
     },

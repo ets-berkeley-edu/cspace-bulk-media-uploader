@@ -101,7 +101,7 @@ load_env() {
   [ -f "$CONF" ] || die "No settings for environment '$ENV' ($CONF). Environments: $(ls "$ENV_DIR" | sed -n 's/\.conf$//p' | grep -v '\.local$' | tr '\n' ' ')"
   ACCOUNT_ID="" ALLOWED_CIDRS="" SIMULATED_CSPACE="" ENV_LABEL="" CSPACE_TENANTS="" TENANT="" CSPACE_URL=""
   WAF_ENABLED="" ORIGIN_DOMAIN="" ORIGIN_CERTIFICATE_ARN="" FRONT_DOOR="" DOMAIN_NAME="" PROTECT_DATA="" ALWAYS_RUN_TIME="" AUDIT_OBJECT_LOCK=""
-  REQUIRE_CLEAN="" WAF_MANAGED_RULES="" SETTINGS="" ALLOW_SELF_REVIEW="" REAL_DATA_ACCOUNT="" RUNNING="" PREPRODUCTION=""
+  REQUIRE_CLEAN="" WAF_MANAGED_RULES="" SETTINGS="" ALLOW_SELF_REVIEW="" REAL_DATA_ACCOUNT="" RUNNING="" PREPRODUCTION="" ROLE_BOUNDARY=""
   VPC_ID="" APP_SUBNET_IDS="" LB_SUBNET_IDS="" CREATE_GATEWAY_ENDPOINTS="" REHEARSAL="" ADMIN_PROFILE="" SETTINGS_PROFILE=""
   CERTIFICATE_ARN=""   # a setting (D310 in Serena): Operations' certificate; empty: load_certificate reads ../registry's
   # shellcheck disable=SC1090
@@ -111,9 +111,9 @@ load_env() {
   [ -f "$LOCAL" ] && . "$LOCAL"
   # BP8: only the committed settings file may allow self-review, so allowing it is a reviewed change. The same for
   # PREPRODUCTION (BP14), which the deploy workflow reads from the committed file.
-  if [ -f "$LOCAL" ] && grep -Eq '^[[:space:]]*(ALLOW_SELF_REVIEW|PREPRODUCTION|REAL_DATA_ACCOUNT|RUNNING)=' "$LOCAL" ||
+  if [ -f "$LOCAL" ] && grep -Eq '^[[:space:]]*(ALLOW_SELF_REVIEW|PREPRODUCTION|ROLE_BOUNDARY|REAL_DATA_ACCOUNT|RUNNING)=' "$LOCAL" ||
      grep -Eq '^[[:space:]]*(REAL_DATA_ACCOUNT|RUNNING)=' "$CONF"; then
-    die "ALLOW_SELF_REVIEW and PREPRODUCTION go only in $CONF, the committed file (BP8, BP14); REAL_DATA_ACCOUNT and RUNNING only in SSM, where ./bmu aws pipeline, pause and resume put them. Remove them from $LOCAL or $CONF."
+    die "ALLOW_SELF_REVIEW, PREPRODUCTION and ROLE_BOUNDARY go only in $CONF, the committed file (BP8, BP14, PA2); REAL_DATA_ACCOUNT and RUNNING only in SSM, where ./bmu aws pipeline, pause and resume put them. Remove them from $LOCAL or $CONF."
   fi
   case "${ALLOW_SELF_REVIEW:=false}" in true|false) ;; *) die "ALLOW_SELF_REVIEW must be true or false ($CONF)." ;; esac
   if [ -n "$PREPRODUCTION" ]; then
@@ -161,6 +161,12 @@ load_env() {
   fi
   case "${FRONT_DOOR:=cloudfront}" in cloudfront|alb) ;; *) die "FRONT_DOOR must be cloudfront or alb ($CONF)." ;; esac
   case "${REQUIRE_CLEAN:=false}" in true|false) ;; *) die "REQUIRE_CLEAN must be true or false ($CONF)." ;; esac
+  # The app roles' permissions boundary (deploy/iam/README.md, PA2): where the deployer has the BMU's deployer policy,
+  # which lets it create and change bmu-<env>-* roles only with that boundary: a rehearsal, and UC Berkeley's
+  # environments (their committed files set it; backend/tests/test_deploy.py checks).
+  case "${ROLE_BOUNDARY:=false}" in true|false) ;; *) die "ROLE_BOUNDARY must be true or false ($CONF)." ;; esac
+  [ "$ROLE_BOUNDARY" = true ] || [ "${REHEARSAL:-false}" != true ] ||
+    die "'$ENV' is a rehearsal, deployed by a role with the BMU's deployer policy, which changes its roles only with their permissions boundary: add ROLE_BOUNDARY=true to $CONF."
   case "${WAF_MANAGED_RULES:=count}" in count|block) ;; *) die "WAF_MANAGED_RULES must be count or block ($CONF, $LOCAL)." ;; esac
   # The WAF (deploy/terraform/app/waf.tf), on the load balancer with FRONT_DOOR=alb only, comes with protected data
   # unless the settings say otherwise.
@@ -299,7 +305,8 @@ SSM_SETTINGS="ACCOUNT_ID ALLOWED_CIDRS SIMULATED_CSPACE ENV_LABEL CSPACE_TENANTS
   APP_SUBNET_IDS LB_SUBNET_IDS CREATE_GATEWAY_ENDPOINTS REHEARSAL AUDIT_OBJECT_LOCK CERTIFICATE_ARN"
 # Always from the files: what says how to reach the account, SETTINGS itself, and REQUIRE_CLEAN, a rule about the
 # checkout a deploy is run from, which belongs with the committed code.
-FILE_SETTINGS="AWS_PROFILE AWS_REGION BMU_ENV_NAME ADMIN_PROFILE SETTINGS_PROFILE SETTINGS REQUIRE_CLEAN ALLOW_SELF_REVIEW PREPRODUCTION"
+FILE_SETTINGS="AWS_PROFILE AWS_REGION BMU_ENV_NAME ADMIN_PROFILE SETTINGS_PROFILE SETTINGS REQUIRE_CLEAN ALLOW_SELF_REVIEW PREPRODUCTION
+  ROLE_BOUNDARY"
 # In SSM only, never pushed from the files (settings push leaves them alone) and never written by the build: the account
 # an administrator confirmed for UC Berkeley data (./bmu aws pipeline, BP7), and whether the services run (./bmu aws
 # pause and resume in a pipeline environment, BP5).
@@ -929,7 +936,7 @@ app_vars() {  # app_vars IMAGE RUNNING [SIMULATOR-IMAGE]
     -var "account_id=$ACCOUNT_ID" -var "region=$AWS_REGION" -var "env_name=$BMU_ENV_NAME" -var "image_uri=$1" -var "running=$2"
     -var "allowed_cidrs=$(cidr_list)" -var "tenants=$(tenants_var)"
     -var "env_label=$ENV_LABEL" -var "always_run_time=$ALWAYS_RUN_TIME" -var "protect_data=${PROTECT_DATA:-false}"
-    -var "audit_object_lock=$AUDIT_OBJECT_LOCK"
+    -var "audit_object_lock=$AUDIT_OBJECT_LOCK" -var "role_boundary=$ROLE_BOUNDARY"
     -var "simulated_cspace=$SIMULATED_CSPACE" -var "fakecspace_image_uri=${3:-}"
     -var "waf_enabled=$WAF_ENABLED" -var "origin_domain=$ORIGIN_DOMAIN" -var "origin_certificate_arn=$ORIGIN_CERTIFICATE_ARN"
     -var "vpc_id=$VPC_ID" -var "app_subnet_ids=$(cidr_list "$APP_SUBNET_IDS")" -var "lb_subnet_ids=$(cidr_list "$LB_SUBNET_IDS")"
@@ -1480,11 +1487,14 @@ rehearsal_vpc() {  # rehearsal_vpc [destroy]
     die "A rehearsal uses the simulated CollectionSpace only, with PROTECT_DATA=false ($CONF): no museum data in a personal account."
   [ -n "$ADMIN_PROFILE" ] || die "Set ADMIN_PROFILE in $CONF: the account's administrator profile."
   [ "$ADMIN_PROFILE" != "$DEPLOYER_PROFILE" ] || die "ADMIN_PROFILE and AWS_PROFILE must differ in $CONF: AWS_PROFILE is the deployer."
-  local key role parts
+  local key role parts boundary
   check_account; need_terraform; ensure_state_bucket
   tf_init rehearsal
   parts="$(python3 deploy/iam/split-policy.py --env "$BMU_ENV_NAME" --json)" || die "deploy/iam/split-policy.py couldn't split the policy."
-  local vars=(-var "account_id=$ACCOUNT_ID" -var "region=$AWS_REGION" -var "env_name=$BMU_ENV_NAME" -var "policy_parts=$parts")
+  boundary="$(python3 deploy/iam/split-policy.py --env "$BMU_ENV_NAME" --boundary-json)" ||
+    die "deploy/iam/split-policy.py couldn't make the roles' permissions boundary."
+  local vars=(-var "account_id=$ACCOUNT_ID" -var "region=$AWS_REGION" -var "env_name=$BMU_ENV_NAME" -var "policy_parts=$parts"
+              -var "role_boundary_policy=$boundary")
   case "${1:-}" in
     "") ;;
     destroy)

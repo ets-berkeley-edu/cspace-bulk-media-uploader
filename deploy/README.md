@@ -582,7 +582,8 @@ by hand, as Operations will.
    `./bmu aws rehearsal-vpc --env personal-rehearsal`. Terraform (`deploy/terraform/rehearsal`, state
    `bmu/devqar/rehearsal.tfstate`) makes a VPC with two public and two private subnets and a NAT gateway, and the role
    `rehearsal-devqar-deployer` with the policy's parts for `devqar` as managed policies, exactly as
-   `deploy/iam/split-policy.py --env devqar` makes them (and as it makes `qa`'s and `prod`'s for Operations). It also
+   `deploy/iam/split-policy.py --env devqar` makes them (and as it makes `qa`'s and `prod`'s for Operations), and the app roles' permissions boundary,
+   `rtl-BmuDevqarRoleBoundary`, as Operations makes `rtl-BmuQaRoleBoundary` (`deploy/iam/README.md`). It also
    makes the account's Terraform state bucket, if there is none yet: the deployer may only read its settings. It saves `VPC_ID`, `APP_SUBNET_IDS` and `LB_SUBNET_IDS` in `personal-rehearsal.local.conf` and prints the
    deployer's profile for `~/.aws/config` (`bmu-rehearsal-deploy`, which signs in through `bmu-personal`, then
    takes the role).
