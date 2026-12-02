@@ -494,11 +494,13 @@ never reach the public repository's Actions logs.
 **What it is.**
 
 - `.github/workflows/deploy.yml`, started by hand (Actions › Deploy › Run workflow), from `main`, choosing the
-  environment (`personal-rehearsal` or `ucb-qa`). One run at a time per environment.
+  environment (`personal-rehearsal`, `ucb-qa` or `ucb-prod`). One run at a time per environment.
 - Two GitHub environments per AWS environment, which you make first (repository Settings › Environments):
   `<env>-plan` (deployments from `main` only, no reviewer) and `<env>` (from `main` only, with required reviewers and
   "Prevent self-review", unless the environment's committed `.conf` says `ALLOW_SELF_REVIEW=true`, for QA only; an
-  environment with the simulated CollectionSpace may allow it without). Each gets the secret `AWS_ROLE_ARN` and the
+  environment with the simulated CollectionSpace may allow it without). Production's `ucb-prod` also needs "Allow
+  administrators to bypass configured protection rules" turned off, and its reviewers are Operations alone (PA5):
+  anyone may start the plan, only Operations approves the apply. Each gets the secret `AWS_ROLE_ARN` and the
   variable `AWS_REGION`, which `./bmu aws pipeline` offers to set with `gh`.
 - `deploy/terraform/pipeline`, the pipeline's AWS side, applied by `./bmu aws pipeline` as the account's
   administrator (`ADMIN_PROFILE`), never by the deployer: the roles `pipeline-bmu-<env>-plan` and `-apply`, which
@@ -525,6 +527,15 @@ Terraform refuses a plan whose state has changed). A run with no changes needs n
 environment matches `main`. If the registry changes (a new environment, a new certificate), that run applies only the
 registry: run it again for the rest. A certificate not yet issued stops the run at its validation record, which is
 in the plan build's log.
+
+**Production takes only what QA ran first (BP14, as Serena's DP9).** An environment whose committed `.conf` names
+`PREPRODUCTION` (`ucb-prod.conf`: `PREPRODUCTION=ucb-qa`) is deployed only at a commit whose deployment to that
+environment succeeded. The workflow's first job, `deploy/pipeline/check-preproduction.sh`, asks GitHub's Deployments
+API, before any job names a GitHub environment or signs in to AWS; a refused run touches neither. GitHub records a
+deployment to `ucb-qa` when a `ucb-qa` run's apply job ends, so a commit whose `ucb-qa` run had no changes (its apply
+skipped) has none: deploy the next commit that changes QA, or run production from a commit QA applied.
+`PREPRODUCTION` goes only in the committed file (`./bmu aws` refuses it in a `.local.conf`), must name another
+environment, and can't go with `ALLOW_SELF_REVIEW=true`.
 
 **What changes for `./bmu aws` once an environment has a pipeline.** `deploy` from a laptop is a break-glass deploy:
 it asks you to type "break glass", and is only for when the pipeline is broken and a deploy is urgent; the next
