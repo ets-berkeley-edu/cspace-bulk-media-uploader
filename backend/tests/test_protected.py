@@ -32,6 +32,45 @@ def test_rules_read_the_object_record():
     assert out["protect"] == [] and out["warn"]
 
 
+PAHMA_OBJECT = ('<document name="collectionobjects">'
+                '<ns2:collectionobjects_common xmlns:ns2="http://collectionspace.org/services/collectionobject">'
+                '<objectNumber>BMU-DEMO-007</objectNumber></ns2:collectionobjects_common>'
+                '<ns2:collectionobjects_pahma xmlns:ns2="http://collectionspace.org/services/collectionobject/local/pahma">'
+                '{pahma}</ns2:collectionobjects_pahma><ns2:collectionobjects_anthropology '
+                'xmlns:ns2="http://collectionspace.org/services/collectionobject/domain/anthropology">{anthropology}'
+                '</ns2:collectionobjects_anthropology></document>')
+TERM = "urn:cspace:pahma.cspace.berkeley.edu:vocabularies:name({vocabulary}):item:name({key})'{name}'"
+
+
+def test_rules_read_pahmas_own_fields():
+    """The elements and stored values PAHMA's records use: the status and the legacy department as vocabulary
+    refNames in collectionobjects_pahma, access limitations in collectionobjects_anthropology with the type as its
+    option key."""
+    cfg = load_tenant("pahma").sensitivity
+    status = TERM.format(vocabulary="pahmaObjectStatuses", key="s1", name="culturally affiliated")
+    human_remains = TERM.format(vocabulary="pahmaTmsLegacyDepartments", key="d1", name="Human Remains")
+    archives = TERM.format(vocabulary="pahmaTmsLegacyDepartments", key="d2", name="Archives")
+
+    def obj(department, restriction=None):
+        pahma = (f"<pahmaObjectStatusList><pahmaObjectStatus>{status}</pahmaObjectStatus></pahmaObjectStatusList>"
+                 f"<pahmaTmsLegacyDepartment>{department}</pahmaTmsLegacyDepartment>")
+        anthropology = ("<accessRestrictionGroupList><accessRestrictionGroup><accessRestrictionType>{}"
+                        "</accessRestrictionType><accessRestrictionLevel>{}</accessRestrictionLevel>"
+                        "</accessRestrictionGroup></accessRestrictionGroupList>".format(*restriction)
+                        if restriction else "")
+        return PAHMA_OBJECT.format(pahma=pahma, anthropology=anthropology).encode()
+
+    out = evaluate(cfg, obj(human_remains))
+    assert out["hides"] and out["protect"] == ["culturally sensitive object in the Human Remains department"]
+    assert evaluate(cfg, obj(archives)) == {"protect": [], "warn": [], "hides": False}
+    out = evaluate(cfg, obj(archives, ("displayVisualRestriction", "preference")))
+    assert out["protect"] == [] and out["warn"] == [
+        "a display or publication restriction at the preference or recommendation level"]
+    out = evaluate(cfg, obj(archives, ("publicationRestriction", "restriction")))
+    assert out["protect"] == ["display or publication restriction on the object"] and not out["hides"]
+    assert evaluate(cfg, obj(archives, ("lendingRestriction", "restriction")))["protect"] == []
+
+
 def test_documents_linked_to_sensitive_objects_are_protected(api, login, add_uploaded):
     login()
     job = new_job(api)
