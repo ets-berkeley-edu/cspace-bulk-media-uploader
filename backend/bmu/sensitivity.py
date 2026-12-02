@@ -14,8 +14,10 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1].split(":")[-1]
 
 
-def _values(scope: Element, name: str) -> list[str]:
-    return [(e.text or "").strip() for e in scope.iter() if _local(e.tag) == name and (e.text or "").strip()]
+def _values(scope: Element, element: str | list[str]) -> list[str]:
+    """The texts of every element with this name (or one of these names) in scope."""
+    names = {element} if isinstance(element, str) else set(element)
+    return [(e.text or "").strip() for e in scope.iter() if _local(e.tag) in names and (e.text or "").strip()]
 
 
 def _cond(scope: Element, c: dict[str, Any]) -> bool:
