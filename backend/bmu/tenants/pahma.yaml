@@ -105,12 +105,11 @@ staff_permissions:
 # cspace-solr-ucb/pahma, which hides the images of "culturally" + Human Remains objects):
 #   - the status: collectionobjects_pahma/pahmaObjectStatusList/pahmaObjectStatus, a refName whose display name is
 #     the status ("...'culturally affiliated'");
-#   - the department: collectionobjects_pahma/pahmaTmsLegacyDepartment, a refName ("...'Human Remains'"). The rule
-#     also reads collectionobjects_common's responsibleDepartment, where fakecspace 0.3.0 puts it;
+#   - the department: collectionobjects_pahma/pahmaTmsLegacyDepartment, a refName ("...'Human Remains'");
 #   - access limitations: collectionobjects_anthropology/accessRestrictionGroupList/accessRestrictionGroup. Its type
 #     is stored as an option key (displayVisualRestriction, publicationRestriction; the UI shows "display/visual",
-#     "publication"); its level as preference, recommendation or restriction. The rules also accept the labels,
-#     which fakecspace 0.3.0 sends; drop them when the simulator sends the keys.
+#     "publication"); its level as preference, recommendation or restriction.
+# The simulator (fakecspace 0.4.0 and later) returns its sample sensitive Objects in this shape.
 # Confirm on a tenant with `python scripts/check_cspace.py --object <number> --show-object`. VERIFY: nagpraStatus
 # (the NAGPRA rule) isn't checked against PAHMA's NAGPRA fields yet.
 sensitivity:
@@ -124,18 +123,18 @@ sensitivity:
       hides: true
       all:
         - { element: pahmaObjectStatus, contains: culturally }
-        - { element: [pahmaTmsLegacyDepartment, responsibleDepartment], contains: Human Remains }
+        - { element: pahmaTmsLegacyDepartment, contains: Human Remains }
     - reason: "NAGPRA status on the object"
       all:
         - { element: nagpraStatus, present: true }
     - reason: "display or publication restriction on the object"
       within: accessRestrictionGroup
       all:
-        - { element: accessRestrictionType, in: [displayVisualRestriction, publicationRestriction, display/visual, publication] }
+        - { element: accessRestrictionType, in: [displayVisualRestriction, publicationRestriction] }
         - { element: accessRestrictionLevel, equals: restriction }
   warn:
     - reason: "a display or publication restriction at the preference or recommendation level"
       within: accessRestrictionGroup
       all:
-        - { element: accessRestrictionType, in: [displayVisualRestriction, publicationRestriction, display/visual, publication] }
+        - { element: accessRestrictionType, in: [displayVisualRestriction, publicationRestriction] }
         - { element: accessRestrictionLevel, in: [preference, recommendation] }
