@@ -220,7 +220,8 @@ ALWAYS_RUN_TIME=true   # optional: queued jobs start at once instead of at PAHMA
 **`deploy/terraform/registry`**
 - The image repository. It keeps the 10 newest images, scanned on push.
 - With `FRONT_DOOR=alb`: the ACM certificate for `DOMAIN_NAME`, validated by DNS. It is here, not in `app`, so a
-  deploy can stop before the app while it isn't issued yet.
+  deploy can stop before the app while it isn't issued yet. None with `CERTIFICATE_ARN` (Operations' certificate,
+  below).
 - With the simulated CollectionSpace: its own repository, `bmu-<env>-fakecspace`, keeping the 3 newest images.
 
 **`deploy/terraform/app`, all in one region**
@@ -297,6 +298,17 @@ costs.
   `s3:BypassGovernanceRetention` to delete the audit files' versions (each with the bypass header) until a year after
   the last audit write, or waiting out that year; `destroy` can't empty the bucket before then, even with
   `PROTECT_DATA=false`. Never set it for `ucb-qa` or a personal environment.
+- **`CERTIFICATE_ARN`** (with `FRONT_DOOR=alb`; as Serena's D310): a certificate Operations already has in ACM, such as
+  their wildcard for the campus domain, which the load balancer takes in place of the BMU's own. The registry then
+  requests none, so there's no validation record to add. The deploy (or the pipeline's plan) goes on only if the
+  certificate is in the environment's region and account, `ISSUED`, and names `DOMAIN_NAME`, exactly or as a wildcard
+  one label up (`*.example.edu` covers `bmu-qa.example.edu`). It must be one ACM issued (ACM renews it), not an
+  imported one. The BMU never changes or deletes it: the deployer's ACM writes need the `project=bmu` tag, which it
+  doesn't have. Like `DOMAIN_NAME`, it goes only in SSM (`./bmu aws settings set --env <env> CERTIFICATE_ARN <arn>`)
+  or the `.local.conf`, never in a committed file. An environment that had the BMU's own certificate moves in two
+  runs, since ACM won't delete a certificate in use: the first moves the load balancer to `CERTIFICATE_ARN`'s and
+  keeps the BMU's own, under the name it was issued for (`DOMAIN_NAME` may change at the same time), saying so; the
+  next deletes it (in the pipeline, a run that changes only the registry, then a run for the rest, if any).
 - **CollectionSpace servers must be HTTPS.** Each user's password is sent to them with every request, so
   `./bmu aws`, Terraform and the app all refuse an `http://` server; only the simulated CollectionSpace is HTTP.
 - **`REQUIRE_CLEAN=true`** (stage 2): `deploy`, `pause`, `resume` and `allow-my-ip` refuse a checkout with changes or

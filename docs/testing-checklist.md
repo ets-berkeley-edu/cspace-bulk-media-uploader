@@ -1930,7 +1930,7 @@ records. Do steps 1 and 2 at the first deploy, and steps 3 to 5 after the first 
 
   Expected: `0` once the job is done (thumbnails of documents not yet in CollectionSpace may remain until then).
 
-## 44. The deployer policy split by environment (not run yet: about an hour in the personal account, then `ucb-qa` once Operations attaches QA's new policy)
+## 44. The deployer policy split by environment (not run yet: about an hour in the personal account, then `ucb-qa` once Operations attaches QA's new policy, then production's roles once Operations creates them)
 
 PA2 (decided 30 November 2026): QA and production share the cspace account, so each environment's deployer, and its
 pipeline's build role, gets a policy that reaches only that environment's resources (`deploy/iam/README.md`). Built
@@ -1941,7 +1941,8 @@ resources, and that everything a deploy needs still works with the narrower poli
 
 Part A is in the personal account, with two rehearsal environments, `personal-rehearsal` (`devqar`) and
 `personal-rehearsal-prod` (`devprodr`). Part B is on `ucb-qa`, after Operations replaces `rtl-BmuQaDeployer`'s three
-managed policies with QA's new parts and re-applies `ucb-qa`'s pipeline root.
+managed policies with QA's new parts and re-applies `ucb-qa`'s pipeline root. Part C checks production's two roles in
+the cspace account, after Operations creates them and before anything of production's exists there.
 
 **A. Two environments in the personal account**
 
@@ -2067,6 +2068,193 @@ policies with `deploy/iam/out/bmu-qa-deployer-policy-part1.json` to `-part3.json
 - [ ] **9. A deploy.** The next real `ucb-qa` deploy through the pipeline (any merged change). Expected: it applies
   with no `AccessDenied`, and `./bmu aws status --env ucb-qa` shows the app healthy.
 
+**C. Production's roles, after Operations creates them**
+
+Before you start: Operations has created `rtl-BmuProdDeployer`, with `deploy/iam/out/bmu-prod-deployer-policy-part1.json`
+to `-part3.json` (step 1 makes them), assumable by Operations only, and `rtl-BmuProdSettings`, with
+`bmu-prod-settings-policy.json`. Nothing of production's is deployed yet, so these checks are all reads, or writes
+that must be refused; none can change QA or production. Each says who runs it and where. `<account>` is the cspace
+account's number; type it in the command, and don't paste it anywhere else.
+
+- [ ] **10. You can't assume production's deployer.** *You, on your computer*, signed in
+  (`aws sso login --sso-session berkeley`), from your own RTL-Developer sign-in: the identity `bmu-qa-deploy` assumes
+  `rtl-BmuQaDeployer` from, so a refusal can only come from the production role's trust. First the control, QA's role,
+  which must work:
+
+  ```bash
+  aws sts assume-role --profile "$(aws configure list-profiles | grep '^RTL-Developer-')" --role-arn arn:aws:iam::<account>:role/rtl-BmuQaDeployer --role-session-name section44 --query 'AssumedRoleUser.Arn' --output text
+  ```
+
+  Expected: `…:assumed-role/rtl-BmuQaDeployer/section44` (the credentials aren't shown). Then production's:
+
+  ```bash
+  aws sts assume-role --profile "$(aws configure list-profiles | grep '^RTL-Developer-')" --role-arn arn:aws:iam::<account>:role/rtl-BmuProdDeployer --role-session-name section44 --query 'AssumedRoleUser.Arn' --output text
+  ```
+
+  Expected: `AccessDenied`, `not authorized to perform: sts:AssumeRole`. Production is deployed by its pipeline, and
+  this role is Operations' break-glass only (PA2). If it prints an ARN, stop: the role's trust is too wide, and
+  Operations narrows it. (If the control was refused too, your sign-in can't assume roles this way, and this step
+  shows nothing: ask Operations to confirm the trust instead.)
+- [ ] **11. Production's deployer is refused on QA's resources.** *Operations, on their computer*, as
+  `rtl-BmuProdDeployer` (their profile for it, written `<prod deployer profile>` here), with you watching. First check
+  who they are:
+
+  ```bash
+  aws sts get-caller-identity --profile <prod deployer profile> --query Arn --output text
+  ```
+
+  Expected: `…:assumed-role/rtl-BmuProdDeployer/…`. Then the same harmless changes as step 4, on QA's resources. Each
+  must fail with `AccessDenied` (or `AccessDeniedException`, or for S3 `403 Forbidden`):
+
+  ```bash
+  aws ecs update-service --profile <prod deployer profile> --region us-west-2 --cluster bmu-qa --service web --desired-count 1
+  ```
+
+  ```bash
+  aws s3 cp --profile <prod deployer profile> s3://bmu-tfstate-<account>-us-west-2/bmu/qa/app.tfstate - | head -c 100
+  ```
+
+  ```bash
+  aws ssm get-parameters --profile <prod deployer profile> --region us-west-2 --names /bmu-qa/settings/all --query 'InvalidParameters'
+  ```
+
+  ```bash
+  aws secretsmanager describe-secret --profile <prod deployer profile> --region us-west-2 --secret-id bmu-qa/cspace-reader/pahma
+  ```
+
+  ```bash
+  aws kms tag-resource --profile <prod deployer profile> --region us-west-2 --key-id alias/bmu-qa-job --tags TagKey=probe,TagValue=section44
+  ```
+
+  ```bash
+  aws dynamodb tag-resource --profile <prod deployer profile> --region us-west-2 --resource-arn arn:aws:dynamodb:us-west-2:<account>:table/bmu-qa-jobs --tags Key=probe,Value=section44
+  ```
+
+  Expected: every one refused. If one succeeds, note which and stop: the policy has a hole, and a production
+  deployer could change QA. (If the KMS or DynamoDB one succeeds, Operations removes the `probe` tag.)
+- [ ] **12. Production's deployer can reach its own names.** *Operations, on their computer*, the same profile.
+  Nothing exists yet, so these find nothing, but they must not be refused:
+
+  ```bash
+  aws ssm get-parameters --profile <prod deployer profile> --region us-west-2 --names /bmu-prod/settings/all --query 'InvalidParameters'
+  ```
+
+  ```bash
+  aws s3api list-objects-v2 --profile <prod deployer profile> --bucket bmu-tfstate-<account>-us-west-2 --prefix bmu/prod/ --query 'KeyCount'
+  ```
+
+  Expected: `["/bmu-prod/settings/all"]` (not found, which is right before any settings exist), then `0`. An
+  `AccessDenied` here means production's first deploy would fail: note the action.
+- [ ] **13. QA's deployer is refused on production's names.** *You, on your computer*, as `rtl-BmuQaDeployer`:
+
+  ```bash
+  aws ssm get-parameters --profile bmu-qa-deploy --region us-west-2 --names /bmu-prod/settings/all --query 'InvalidParameters'
+  ```
+
+  Expected: `AccessDeniedException`, not `["/bmu-prod/settings/all"]`: QA's deployer may not even look for
+  production's settings, while step 12's could.
+- [ ] **14. Production's settings role writes only production's settings, and never `REAL_DATA_ACCOUNT`.** *Whoever
+  may assume `rtl-BmuProdSettings`* (Operations, and you if MON-14 decided so), on their computer, with their profile
+  for it (`<prod settings profile>`):
+
+  ```bash
+  aws ssm put-parameter --profile <prod settings profile> --region us-west-2 --name /bmu-qa/settings/probe --type String --value section44
+  ```
+
+  ```bash
+  aws ssm put-parameter --profile <prod settings profile> --region us-west-2 --name /bmu-prod/settings/REAL_DATA_ACCOUNT --type String --value 000000000000
+  ```
+
+  Expected: both `AccessDeniedException`: the first is QA's path, the second the parameter only an administrator sets
+  (`./bmu aws pipeline`). If either succeeds, stop, and Operations deletes the parameter it made. Don't write anything
+  else here: production's settings are set with `./bmu aws settings push` once its pull request is merged.
+
+## 45. Operations' certificate on ucb-qa (not run yet: about 45 minutes, on `ucb-qa`, after this pull request is merged)
+
+Built on branch `feature/existing-certificate`, as Serena's D310: with `CERTIFICATE_ARN`, the load balancer takes a
+certificate Operations already has in ACM (their wildcard for the campus domain) in place of the BMU's own, and the
+registry requests none (`deploy/README.md`, Terraform). CI checks the rules with a stand-in AWS CLI
+(`backend/tests/test_aws_script.py`): the certificate must be in the environment's region and account, `ISSUED`, and
+name `DOMAIN_NAME` exactly or as a one-label wildcard; the BMU's own certificate is kept, under the name it was issued
+for, until the load balancer no longer uses it. This section moves `ucb-qa` to its campus name and checks it in AWS.
+
+Who and where: steps 1 to 8 are yours, on your computer and in GitHub. Step 9 is Operations'.
+
+Before you start:
+- Operations has given you the campus name (written `bmu-qa.<campus domain>` below; it stays out of this
+  repository) and has pointed it (a CNAME) at the load balancer. `ucb-qa` is deployed through its pipeline, on `main`
+  with this pull request merged.
+- You're signed in: `aws sso login --sso-session berkeley`. The commands use the profiles `bmu-qa-deploy` (reads
+  ACM) and `bmu-qa-settings` (writes the settings, `SETTINGS_PROFILE` in `ucb-qa.local.conf`).
+
+- [ ] **1. Find Operations' wildcard certificate.** It must be in the cspace account, in `us-west-2`:
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && aws acm list-certificates --profile bmu-qa-deploy --region us-west-2 --query 'CertificateSummaryList[].[DomainName,Status,Type,CertificateArn]' --output text
+  ```
+
+  Expected: a line for `*.<campus domain>`, `ISSUED`, `AMAZON_ISSUED`. Copy its ARN (the last column) for step 3;
+  don't paste it anywhere else. If there's none, or it's `IMPORTED`, stop and ask Operations: an imported
+  certificate isn't renewed by ACM. You'll also see the BMU's own, for the current name.
+- [ ] **2. The campus name points at the load balancer.**
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && dig +short bmu-qa.<campus domain> && ./bmu aws status --env ucb-qa
+  ```
+
+  Expected: `dig` shows the load balancer's name (`bmu-qa-….us-west-2.elb.amazonaws.com`) and then its addresses,
+  the same load balancer `status` names. Off the VPN, `dig` may show nothing (campus DNS); connect first.
+- [ ] **3. Set the name and the certificate in SSM**, as `rtl-BmuQaSettings`. Each command shows the change and asks
+  `Write this to SSM?`: answer `y`.
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && ./bmu aws settings set --env ucb-qa DOMAIN_NAME bmu-qa.<campus domain>
+  ```
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && ./bmu aws settings set --env ucb-qa CERTIFICATE_ARN <the ARN from step 1>
+  ```
+
+  Expected: `~ DOMAIN_NAME=bmu-qa.<campus domain> (was bmu-qa.<old domain>)`, then `+ CERTIFICATE_ARN=arn:aws:acm:…`,
+  and `Done.` after each. A mistyped ARN is refused (`CERTIFICATE_ARN must be a certificate's ARN`) and nothing is
+  written.
+- [ ] **4. Look at the plan from your computer** (read-only, as the deployer):
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && set -o pipefail; ./bmu aws plan --env ucb-qa 2>&1 | tfsummary
+  ```
+
+  Expected: no `AccessDenied`, and no stop saying the certificate isn't `ISSUED` or isn't for the name. Two changes
+  in place: the load balancer's HTTPS listener (`certificate_arn`, to Operations') and the staging bucket's CORS rule
+  (its allowed origin, to the new name); the `url` output changes to the new name. Nothing is destroyed or replaced.
+  The pipeline applies it, not this command.
+- [ ] **5. First pipeline run: the move.** GitHub › Actions › Deploy › Run workflow, from `main`, environment
+  `ucb-qa`. In the plan build's log (`cwlog-csv`, or the `aws logs filter-log-events` commands in
+  `rtl-team-notes/_team/tools/cwlog-csv/README.md`), expected:
+  - `Note: the load balancer still uses the BMU's own certificate (for bmu-qa.<old domain>). This deploy moves it to
+    CERTIFICATE_ARN's, and the next deploy deletes the BMU's own.`
+  - The registry: `No changes` (the BMU's own certificate is kept, under its old name).
+  - The app: the same changes as step 4 (plus the task definitions, replaced for the new image if `main` moved).
+
+  Approve it. The apply ends with `Apply complete!` and the new name in `url`.
+- [ ] **6. The app on its new name.** On the VPN, open `https://bmu-qa.<campus domain>/`. Expected: no certificate
+  warning; the browser's certificate viewer shows `*.<campus domain>`, issued by Amazon. Sign in to PAHMA QA, and
+  start one upload of a small image and cancel it before running (checks the staging bucket's CORS for the new name).
+  The old name now gets a certificate warning, if it still resolves: expected, it's no longer the load balancer's.
+- [ ] **7. Second pipeline run: the BMU's own certificate goes.** Run the Deploy workflow again. Expected: the plan
+  build says `The registry has changes. This run applies only them`, with `aws_acm_certificate.app[0] will be
+  destroyed` and nothing else (`0 to add, 0 to change, 1 to destroy`). Approve it.
+- [ ] **8. Third run: nothing left, and Operations' certificate untouched.** Run the Deploy workflow once more.
+  Expected: no changes, and the apply job is skipped. Then:
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && aws acm list-certificates --profile bmu-qa-deploy --region us-west-2 --query 'CertificateSummaryList[].[DomainName,Status,InUse]' --output text
+  ```
+
+  Expected: the BMU's own certificate for the old name is gone; Operations' wildcard is still `ISSUED` and in use.
+- [ ] **9. Operations: the old name.** Ask Operations to remove the old name's DNS record and the old certificate's
+  validation record, which nothing uses any more.
+
 ## 46. Production's first deploy (not run yet: about two hours over a day or two, with Operations; after this pull request, #210's `CERTIFICATE_ARN` and Operations' production asks)
 
 BP14, built on branch `feature/production-environment`: `ucb-prod.conf`, the deploy workflow's check that
@@ -2151,6 +2339,7 @@ production's campus name and their wildcard certificate's ARN.
   VPN and off campus: nothing answers. Don't run a job in production here: section 43 and the go-live checks come
   with real work.
 - [ ] **11. A run with no changes.** Run the workflow once more. Expected: no changes, the apply job is skipped.
+
 
 Result:
 

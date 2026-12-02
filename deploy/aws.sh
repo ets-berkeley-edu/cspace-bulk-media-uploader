@@ -103,12 +103,12 @@ load_env() {
   WAF_ENABLED="" ORIGIN_DOMAIN="" ORIGIN_CERTIFICATE_ARN="" FRONT_DOOR="" DOMAIN_NAME="" PROTECT_DATA="" ALWAYS_RUN_TIME="" AUDIT_OBJECT_LOCK=""
   REQUIRE_CLEAN="" WAF_MANAGED_RULES="" SETTINGS="" ALLOW_SELF_REVIEW="" REAL_DATA_ACCOUNT="" RUNNING="" PREPRODUCTION=""
   VPC_ID="" APP_SUBNET_IDS="" LB_SUBNET_IDS="" CREATE_GATEWAY_ENDPOINTS="" REHEARSAL="" ADMIN_PROFILE="" SETTINGS_PROFILE=""
+  CERTIFICATE_ARN=""   # a setting (D310 in Serena): Operations' certificate; empty: load_certificate reads ../registry's
   # shellcheck disable=SC1090
   . "$CONF"
   local conf_label="$ENV_LABEL"
   # shellcheck disable=SC1090
   [ -f "$LOCAL" ] && . "$LOCAL"
-  CERTIFICATE_ARN=""   # not a setting: load_certificate reads it from ../registry's state
   # BP8: only the committed settings file may allow self-review, so allowing it is a reviewed change. The same for
   # PREPRODUCTION (BP14), which the deploy workflow reads from the committed file.
   if [ -f "$LOCAL" ] && grep -Eq '^[[:space:]]*(ALLOW_SELF_REVIEW|PREPRODUCTION|REAL_DATA_ACCOUNT|RUNNING)=' "$LOCAL" ||
@@ -174,10 +174,13 @@ load_env() {
   [ -z "$ORIGIN_DOMAIN" ] || [ "$FRONT_DOOR" = cloudfront ] ||
     die "ORIGIN_DOMAIN and ORIGIN_CERTIFICATE_ARN are for FRONT_DOOR=cloudfront; with alb, the load balancer's name is DOMAIN_NAME ($CONF, $LOCAL)."
   [ -z "$DOMAIN_NAME" ] || [ "$FRONT_DOOR" = alb ] || die "DOMAIN_NAME is for FRONT_DOOR=alb ($LOCAL)."
+  [ -z "$CERTIFICATE_ARN" ] || [ "$FRONT_DOOR" = alb ] || die "CERTIFICATE_ARN is for FRONT_DOOR=alb ($LOCAL)."
+  CERTIFICATE_SETTING="$CERTIFICATE_ARN"   # kept: load_certificate may fill CERTIFICATE_ARN from ../registry
+  check_certificate_arn
   # An existing VPC (deploy/terraform/app/network.tf): its IDs identify the account's network, and the domain is
   # Operations', so only in .local.conf.
-  ! grep -Eq '^[[:space:]]*(VPC_ID|APP_SUBNET_IDS|LB_SUBNET_IDS|DOMAIN_NAME)=' "$CONF" ||
-    die "Put VPC_ID, APP_SUBNET_IDS, LB_SUBNET_IDS and DOMAIN_NAME in $LOCAL, which isn't committed, not in $CONF."
+  ! grep -Eq '^[[:space:]]*(VPC_ID|APP_SUBNET_IDS|LB_SUBNET_IDS|DOMAIN_NAME|CERTIFICATE_ARN)=' "$CONF" ||
+    die "Put VPC_ID, APP_SUBNET_IDS, LB_SUBNET_IDS, DOMAIN_NAME and CERTIFICATE_ARN in $LOCAL, which isn't committed, not in $CONF."
   case "${CREATE_GATEWAY_ENDPOINTS:=false}" in true|false) ;; *) die "CREATE_GATEWAY_ENDPOINTS must be true or false ($LOCAL)." ;; esac
   if [ "$CMD" = rehearsal-vpc ] || [ "$CMD" = settings ]; then
     :   # rehearsal-vpc makes the VPC and saves its IDs; settings delete runs once it is gone
@@ -293,7 +296,7 @@ save_local() {  # save_local KEY VALUE: set one setting in the environment's .lo
 # settings are still one parameter each (before the document) is read as before; settings migrate moves it.
 SSM_SETTINGS="ACCOUNT_ID ALLOWED_CIDRS SIMULATED_CSPACE ENV_LABEL CSPACE_TENANTS TENANT CSPACE_URL WAF_ENABLED
   ORIGIN_DOMAIN ORIGIN_CERTIFICATE_ARN FRONT_DOOR DOMAIN_NAME PROTECT_DATA ALWAYS_RUN_TIME WAF_MANAGED_RULES VPC_ID
-  APP_SUBNET_IDS LB_SUBNET_IDS CREATE_GATEWAY_ENDPOINTS REHEARSAL AUDIT_OBJECT_LOCK"
+  APP_SUBNET_IDS LB_SUBNET_IDS CREATE_GATEWAY_ENDPOINTS REHEARSAL AUDIT_OBJECT_LOCK CERTIFICATE_ARN"
 # Always from the files: what says how to reach the account, SETTINGS itself, and REQUIRE_CLEAN, a rule about the
 # checkout a deploy is run from, which belongs with the committed code.
 FILE_SETTINGS="AWS_PROFILE AWS_REGION BMU_ENV_NAME ADMIN_PROFILE SETTINGS_PROFILE SETTINGS REQUIRE_CLEAN ALLOW_SELF_REVIEW PREPRODUCTION"
@@ -661,6 +664,8 @@ settings_set() {  # settings_set SETTING VALUE
       case "$value" in true|false|"") ;; *) die "$key must be true or false." ;; esac ;;
     FRONT_DOOR:*) case "$value" in cloudfront|alb|"") ;; *) die "FRONT_DOOR must be cloudfront or alb." ;; esac ;;
     WAF_MANAGED_RULES:*) case "$value" in count|block|"") ;; *) die "WAF_MANAGED_RULES must be count or block." ;; esac ;;
+    CERTIFICATE_ARN:*) case "$value" in arn:aws:acm:*:*:certificate/*|"") ;;
+      *) die "CERTIFICATE_ARN must be a certificate's ARN in ACM (arn:aws:acm:<region>:<account>:certificate/<id>)." ;; esac ;;
   esac
   local store; store="$(settings_store)" || exit 1
   [ "$store" != parameters ] ||
@@ -934,26 +939,72 @@ app_vars() {  # app_vars IMAGE RUNNING [SIMULATOR-IMAGE]
   )
 }
 
-registry_vars() {  # with FRONT_DOOR=alb, the registry also requests DOMAIN_NAME's certificate
+registry_vars() {  # after tf_init registry. With FRONT_DOOR=alb, the registry also requests DOMAIN_NAME's certificate,
+  # unless CERTIFICATE_ARN names Operations' (registry_domain)
+  local domain
+  domain="$(registry_domain)" || exit 1
   REGISTRY_VARS=(-var "account_id=$ACCOUNT_ID" -var "region=$AWS_REGION" -var "env_name=$BMU_ENV_NAME" -var "simulated_cspace=$SIMULATED_CSPACE"
-    -var "domain_name=$DOMAIN_NAME")
+    -var "domain_name=$domain")
 }
 
 # ---- the certificate (FRONT_DOOR=alb) -------------------------------------------------------------------------------
-# DOMAIN_NAME's certificate is in ../registry (DNS-validated). It is issued only once Operations has added its
-# validation record (BQ32); until then deploy says which record and stops before the app, so it never waits on
-# someone else's step. The record stays valid for the same name in the same account, after a destroy too.
-load_certificate() {  # CERTIFICATE_ARN from ../registry's state; empty with FRONT_DOOR=cloudfront or before a deploy
-  CERTIFICATE_ARN=""
-  [ "$FRONT_DOOR" = alb ] || return 0
+# DOMAIN_NAME's certificate is either Operations' own, already in ACM (CERTIFICATE_ARN, such as their wildcard for the
+# campus domain; as Serena's D310), or else the one ../registry requests (DNS-validated). The registry's is issued
+# only once Operations has added its validation record (BQ32); until then deploy says which record and stops before
+# the app, so it never waits on someone else's step. The record stays valid for the same name in the same account,
+# after a destroy too. The BMU never changes or deletes Operations' certificate: the deployer's ACM writes need the
+# project=bmu tag, which it doesn't have.
+load_certificate() {  # CERTIFICATE_ARN: the setting, or else ../registry's; empty with FRONT_DOOR=cloudfront or before a deploy
+  [ "$FRONT_DOOR" = alb ] || { CERTIFICATE_ARN=""; return 0; }
+  [ -z "$CERTIFICATE_ARN" ] || return 0
   tf_init registry
-  CERTIFICATE_ARN="$(tf registry output -raw certificate_arn 2>/dev/null || true)"
-  case "$CERTIFICATE_ARN" in arn:*) ;; *) CERTIFICATE_ARN="" ;; esac
+  CERTIFICATE_ARN="$(own_certificate_arn)"
 }
 
-certificate_issued() {  # fails, after printing its validation record, while the certificate isn't issued
-  local status
+own_certificate_arn() {  # the certificate ../registry requested, from its state (initialised); empty if none
+  local arn
+  arn="$(tf registry output -raw certificate_arn 2>/dev/null || true)"
+  case "$arn" in arn:*) echo "$arn" ;; esac
+}
+
+# CERTIFICATE_ARN: a certificate in ACM in this environment's region and account, since a load balancer takes only
+# one of its own. Whether it's issued and covers DOMAIN_NAME, certificate_issued checks in ACM.
+check_certificate_arn() {
+  [ -n "$CERTIFICATE_ARN" ] || return 0
+  [[ "$CERTIFICATE_ARN" =~ ^arn:aws:acm:([a-z0-9-]+):([0-9]{12}):certificate/[0-9a-f-]+$ ]] ||
+    die "CERTIFICATE_ARN must be a certificate's ARN in ACM (arn:aws:acm:<region>:<account>:certificate/<id>), in $LOCAL or SSM."
+  [ "${BASH_REMATCH[1]}" = "$AWS_REGION" ] ||
+    die "CERTIFICATE_ARN is a certificate in ${BASH_REMATCH[1]}: the load balancer takes only one in $AWS_REGION."
+  [ -z "$ACCOUNT_ID" ] || [ "${BASH_REMATCH[2]}" = "$ACCOUNT_ID" ] ||
+    die "CERTIFICATE_ARN is a certificate in another account: the load balancer takes only one in its own ($ACCOUNT_ID)."
+}
+
+certificate_covers() {  # certificate_covers NAME CERTIFICATE_NAME...: one of the names is NAME, or a wildcard for it
+  local name="$1" one
+  shift
+  for one in "$@"; do
+    [ "$one" != "$name" ] || return 0
+    # A wildcard covers one label: *.example.edu covers bmu.example.edu, not a.bmu.example.edu
+    case "$one" in '*.'*) [ "$name" = "${name#*.}" ] || [ "${one#\*.}" != "${name#*.}" ] || return 0 ;; esac
+  done
+  return 1
+}
+
+certificate_issued() {  # fails, after printing its validation record, while the registry's certificate isn't issued
+  local status names
   [ -n "$CERTIFICATE_ARN" ] || die "No certificate for $DOMAIN_NAME in ../registry's state. Run ./bmu aws deploy again."
+  if is_operations_certificate; then
+    status="$(aws_ acm describe-certificate --certificate-arn "$CERTIFICATE_ARN" --query Certificate.Status --output text)" ||
+      die "Couldn't read the certificate CERTIFICATE_ARN names: is it in ACM in $AWS_REGION, in this account?"
+    [ "$status" = ISSUED ] ||
+      die "The certificate CERTIFICATE_ARN names is $status, not ISSUED: Operations, whose certificate it is, can say why."
+    # read -a, not $(...) unquoted: a wildcard's * must not be expanded as a file name
+    read -r -a names <<< "$(aws_ acm describe-certificate --certificate-arn "$CERTIFICATE_ARN" \
+      --query 'Certificate.SubjectAlternativeNames' --output text)"
+    certificate_covers "$DOMAIN_NAME" ${names[@]+"${names[@]}"} ||
+      die "The certificate CERTIFICATE_ARN names is for ${names[*]:-no name}, not $DOMAIN_NAME (DOMAIN_NAME)."
+    return 0
+  fi
   status="$(aws_ acm describe-certificate --certificate-arn "$CERTIFICATE_ARN" --query Certificate.Status --output text)"
   [ "$status" = ISSUED ] && return 0
   echo
@@ -961,6 +1012,28 @@ certificate_issued() {  # fails, after printing its validation record, while the
   aws_ acm describe-certificate --certificate-arn "$CERTIFICATE_ARN" \
     --query 'Certificate.DomainValidationOptions[0].ResourceRecord.[Type,Name,Value]' --output text
   return 1
+}
+
+is_operations_certificate() { [ -n "$CERTIFICATE_SETTING" ]; }   # CERTIFICATE_ARN came from the settings
+
+# The name ../registry requests a certificate for: DOMAIN_NAME (with FRONT_DOOR=alb), or none with CERTIFICATE_ARN.
+# The registry's own is then deleted, but only once the load balancer no longer uses it, since ACM refuses to delete a
+# certificate in use: the deploy that moves the listener to CERTIFICATE_ARN keeps it, and the next deploy deletes it.
+# It is kept under the name it was issued for, which DOMAIN_NAME may no longer be (a new name comes with Operations'
+# certificate): asking the registry for another name would request a new certificate and replace the one in use.
+registry_domain() {
+  local own in_use issued_for
+  [ -n "$CERTIFICATE_SETTING" ] || { echo "$DOMAIN_NAME"; return 0; }
+  own="$(own_certificate_arn)"
+  [ -n "$own" ] || return 0
+  in_use="$(aws_ acm describe-certificate --certificate-arn "$own" --query 'length(Certificate.InUseBy)' --output text)" ||
+    in_use=0   # gone, or unreadable: if it is still in use, ACM refuses the delete and the apply stops
+  [ "$in_use" != 0 ] || return 0
+  issued_for="$(aws_ acm describe-certificate --certificate-arn "$own" --query Certificate.DomainName --output text)" ||
+    die "Couldn't read the name of the BMU's own certificate, which the load balancer still uses. Nothing was changed."
+  echo "Note: the load balancer still uses the BMU's own certificate (for $issued_for). This deploy moves it to" >&2
+  echo "CERTIFICATE_ARN's, and the next deploy deletes the BMU's own." >&2
+  echo "$issued_for"
 }
 
 need_certificate() {
@@ -1130,8 +1203,8 @@ deploy() {
   tag="$tag-$(date -u +%Y%m%d%H%M%S)"
 
   echo "== 1/3 Image repository"
-  registry_vars
   tf_init registry
+  registry_vars
   tf registry apply -input=false -auto-approve "${REGISTRY_VARS[@]}"
   repo="$(tf registry output -raw repository_url)"
   if [ "$FRONT_DOOR" = alb ]; then load_certificate; need_certificate; fi
@@ -1550,7 +1623,7 @@ pipeline_plan() {
   result PLAN_ID "$id"; result REGISTRY_CHANGES "no changes"; result ROOT_CHANGES ""; result REMOVED_MUSEUMS ""
 
   echo "== The registry: image repositories and the certificate"
-  registry_vars; tf_init registry
+  tf_init registry; registry_vars
   code=0
   tf registry plan -input=false -detailed-exitcode -out="$dir/registry.tfplan" "${REGISTRY_VARS[@]}" || code=$?
   case "$code" in 0) rm -f "$dir/registry.tfplan" ;; 2) ;; *) die "The registry's plan failed (above)." ;; esac
