@@ -1,30 +1,57 @@
-"""Split the BMU's deployer policy into the customer managed policies Operations attaches (deploy/iam/README.md).
+"""Make one environment's deployer policy, split into the customer managed policies Operations attaches, and its
+settings role's policy (deploy/iam/README.md).
 
-    python3 deploy/iam/split-policy.py           # writes deploy/iam/out/bmu-deployer-policy-part<N>.json
-    python3 deploy/iam/split-policy.py --check   # only checks that it fits
-    python3 deploy/iam/split-policy.py --json    # prints the parts as a JSON list of documents, for ./bmu aws
-                                                 # rehearsal-vpc (deploy/terraform/rehearsal, policy_parts)
+    python3 deploy/iam/split-policy.py --env qa          # writes deploy/iam/out/bmu-qa-deployer-policy-part<N>.json
+                                                         # and deploy/iam/out/bmu-qa-settings-policy.json
+    python3 deploy/iam/split-policy.py --check           # only checks that every committed environment's fits
+    python3 deploy/iam/split-policy.py --env qa --json   # prints the parts as a JSON list of documents, for ./bmu aws
+                                                         # rehearsal-vpc and pipeline (policy_parts)
 
-bmu-deployer-policy.json is the only copy of the policy: the parts are always made from it, never stored (out/ isn't
-committed). A customer managed policy holds at most 6,144 characters, whitespace not counted, and a role at most 10
-managed policies; the policy is split between whole statements into at most MAX_PARTS parts, each repeating the
+--env is the environment's BMU_ENV_NAME (qa, prod), not its ./bmu aws name (ucb-qa, ucb-prod).
+
+bmu-deployer-policy.json and bmu-settings-policy.json are the only copies of the policies: templates in which @ENV@
+stands for the environment's name and @Env@ for it capitalised (in a statement's Sid), so that QA's roles reach only
+bmu-qa-… and production's only bmu-prod-… (PA2). What's made from them is never stored (out/ isn't committed). A
+customer managed policy holds at most 6,144 characters, whitespace not counted, and a role at most 10 managed
+policies; the deployer policy is split between whole statements into at most MAX_PARTS parts, each repeating the
 region Deny (OnlyItsRegion), so that no part on its own allows anything outside the region.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 POLICY = HERE / "bmu-deployer-policy.json"
+SETTINGS_POLICY = HERE / "bmu-settings-policy.json"
+ENVIRONMENTS = HERE.parent / "environments"
 OUT = HERE / "out"
 LIMIT = 6144
 MAX_PARTS = 3
 REGION_DENY = "OnlyItsRegion"
+# No hyphen, so that bmu-qa-* can't match another environment's bmu-qa-x-…; and not the state bucket's bmu-tfstate-….
+ENV_NAME = re.compile(r"^[a-z][a-z0-9]{1,15}$")
+RESERVED = {"tfstate"}
 
 
 def size(doc) -> int:
     """The length AWS counts: the JSON without whitespace (no string in the policy contains any)."""
     return len(json.dumps(doc, separators=(",", ":")))
+
+
+def check_env(env: str) -> str:
+    if not ENV_NAME.match(env) or env in RESERVED:
+        raise ValueError(f"'{env}' can't name an environment's policy: 2 to 16 lowercase letters or digits, starting "
+                         f"with a letter, no hyphen, and not {', '.join(sorted(RESERVED))}")
+    return env
+
+
+def render(template: Path, env: str) -> dict:
+    """The template with the environment's name in it."""
+    text = template.read_text().replace("@ENV@", check_env(env)).replace("@Env@", env.capitalize())
+    if "@" in text:
+        raise ValueError(f"{template.name} has a placeholder other than @ENV@ and @Env@")
+    return json.loads(text)
 
 
 def split(policy: dict) -> list[dict]:
@@ -53,27 +80,50 @@ def _doc(policy: dict, statements: list[dict]) -> dict:
     return {"Version": policy["Version"], "Statement": statements}
 
 
+def committed_envs() -> list[str]:
+    """Every committed environment's BMU_ENV_NAME (the .local.conf files are never read)."""
+    names = set()
+    for conf in sorted(ENVIRONMENTS.glob("*.conf")):
+        if not conf.name.endswith(".local.conf"):
+            names.update(re.findall(r"^BMU_ENV_NAME=([^\s#]+)", conf.read_text(), re.MULTILINE))
+    return sorted(names)
+
+
 def main(argv: list[str]) -> int:
-    policy = json.loads(POLICY.read_text())
+    env = argv[argv.index("--env") + 1] if "--env" in argv and argv.index("--env") + 1 < len(argv) else None
+    if "--check" in argv:
+        for name in [env] if env else committed_envs():
+            parts = split(render(POLICY, name))
+            render(SETTINGS_POLICY, name)
+            print(f"{name}: {len(parts)} parts of at most {LIMIT} characters: " + ", ".join(str(size(p)) for p in parts))
+        return 0
+    if not env:
+        print("Usage: split-policy.py --env <BMU_ENV_NAME> [--json] | --check [--env <BMU_ENV_NAME>]", file=sys.stderr)
+        return 2
+    policy = render(POLICY, env)
     parts = split(policy)
     if "--json" in argv:
         print(json.dumps([json.dumps(p, separators=(",", ":")) for p in parts]))
         return 0
-    print(f"{POLICY.name}: {size(policy)} characters, in {len(parts)} parts of at most {LIMIT}:")
-    if "--check" not in argv:
-        OUT.mkdir(exist_ok=True)
-        for old in OUT.glob("bmu-deployer-policy-part*.json"):
-            old.unlink()
+    print(f"{POLICY.name} for '{env}': {size(policy)} characters, in {len(parts)} parts of at most {LIMIT}:")
+    OUT.mkdir(exist_ok=True)
+    for old in OUT.glob(f"bmu-{env}-*.json"):
+        old.unlink()
     for n, part in enumerate(parts, 1):
         sids = ", ".join(s["Sid"] for s in part["Statement"][1:])
-        name = f"bmu-deployer-policy-part{n}.json"
-        if "--check" not in argv:
-            (OUT / name).write_text(json.dumps(part, indent=2) + "\n")
+        name = f"bmu-{env}-deployer-policy-part{n}.json"
+        (OUT / name).write_text(json.dumps(part, indent=2) + "\n")
         print(f"  {name}: {size(part)} characters: {REGION_DENY}, {sids}")
-    if "--check" not in argv:
-        print(f"Written to {OUT} (not committed).")
+    name = f"bmu-{env}-settings-policy.json"
+    (OUT / name).write_text(json.dumps(render(SETTINGS_POLICY, env), indent=2) + "\n")
+    print(f"  {name}: the settings role's policy")
+    print(f"Written to {OUT} (not committed).")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except ValueError as e:
+        print(f"split-policy.py: {e}", file=sys.stderr)
+        sys.exit(1)

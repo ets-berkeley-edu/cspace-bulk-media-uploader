@@ -116,6 +116,10 @@ load_env() {
   fi
   case "${ALLOW_SELF_REVIEW:=false}" in true|false) ;; *) die "ALLOW_SELF_REVIEW must be true or false ($CONF)." ;; esac
   : "${AWS_PROFILE:?set AWS_PROFILE in $CONF}" "${AWS_REGION:?set AWS_REGION in $CONF}" "${BMU_ENV_NAME:?set BMU_ENV_NAME in $CONF}"
+  # No hyphen: each environment's deployer policy reaches only bmu-<name>-… (deploy/iam/split-policy.py, PA2), so one
+  # environment's name may not start another's resources' names. tfstate would be the state bucket's.
+  [[ "$BMU_ENV_NAME" =~ ^[a-z][a-z0-9]{1,15}$ ]] && [ "$BMU_ENV_NAME" != tfstate ] ||
+    die "BMU_ENV_NAME must be 2 to 16 lowercase letters or digits, starting with a letter, with no hyphen, and not tfstate ($CONF)."
   NAME="bmu-$BMU_ENV_NAME"   # the cluster's name and the prefix of every resource
   # A rehearsal's VPC and deployer, the settings in SSM and the pipeline are the account administrator's to make: the
   # deployer can't make itself, and only reads the settings. Where SETTINGS_PROFILE is set, it writes the settings
@@ -857,20 +861,36 @@ need_terraform() {
 
 # One state bucket per account and region, shared by the account's BMU environments (one key each). Versioned, so an
 # earlier state can be recovered; private; encrypted. Terraform can't create the bucket its own state lives in.
+# Only an administrator of the account makes or changes it (personal-dev's profile, ADMIN_PROFILE for rehearsal-vpc,
+# pipeline and ci-role): each environment's deployer may read and write only its own state, bmu/<BMU_ENV_NAME>/, and
+# the bucket's settings, which keep every environment's state, aren't one environment's to change (PA2). So a deployer
+# only checks them.
 ensure_state_bucket() {
+  if aws_ s3api head-bucket --bucket "$STATE_BUCKET" >/dev/null 2>&1 && state_bucket_ready; then return; fi
   if ! aws_ s3api head-bucket --bucket "$STATE_BUCKET" >/dev/null 2>&1; then
     echo "Creating the Terraform state bucket s3://$STATE_BUCKET (once per account)"
     if [ "$AWS_REGION" = us-east-1 ]; then
       aws_ s3api create-bucket --bucket "$STATE_BUCKET" >/dev/null
     else
       aws_ s3api create-bucket --bucket "$STATE_BUCKET" --create-bucket-configuration "LocationConstraint=$AWS_REGION" >/dev/null
-    fi
+    fi || die "Couldn't create the Terraform state bucket s3://$STATE_BUCKET as $(signed_in_as). An administrator of the
+account makes it: ./bmu aws rehearsal-vpc (a rehearsal) or ./bmu aws pipeline, with ADMIN_PROFILE."
   fi
-  # Set every time (they change nothing when already set), so an interrupted first run is completed by the next.
-  aws_ s3api put-public-access-block --bucket "$STATE_BUCKET" \
-    --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-  aws_ s3api put-bucket-versioning --bucket "$STATE_BUCKET" --versioning-configuration Status=Enabled
-  aws_ s3api put-bucket-tagging --bucket "$STATE_BUCKET" --tagging 'TagSet=[{Key=project,Value=bmu}]'
+  echo "Setting up the Terraform state bucket s3://$STATE_BUCKET: private, versioned, tagged"
+  { aws_ s3api put-public-access-block --bucket "$STATE_BUCKET" \
+      --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true &&
+    aws_ s3api put-bucket-versioning --bucket "$STATE_BUCKET" --versioning-configuration Status=Enabled &&
+    aws_ s3api put-bucket-tagging --bucket "$STATE_BUCKET" --tagging 'TagSet=[{Key=project,Value=bmu}]'
+  } || die "The Terraform state bucket s3://$STATE_BUCKET isn't private and versioned, and $(signed_in_as) can't change
+it. An administrator of the account sets it up: ./bmu aws rehearsal-vpc (a rehearsal) or ./bmu aws pipeline, with
+ADMIN_PROFILE."
+}
+
+state_bucket_ready() {  # whether the state bucket blocks public access and keeps versions (reads only)
+  [ "$(aws_ s3api get-bucket-versioning --bucket "$STATE_BUCKET" --query Status --output text 2>/dev/null)" = Enabled ] &&
+    [ "$(aws_ s3api get-public-access-block --bucket "$STATE_BUCKET" --output text \
+         --query 'PublicAccessBlockConfiguration.[BlockPublicAcls,IgnorePublicAcls,BlockPublicPolicy,RestrictPublicBuckets]' 2>/dev/null |
+         tr -s '[:space:]' ' ' | sed 's/ $//')" = "True True True True" ]
 }
 
 tf() {  # tf registry|app|ci|rehearsal <terraform arguments>
@@ -1383,7 +1403,7 @@ rehearsal_vpc() {  # rehearsal_vpc [destroy]
   local key role parts
   check_account; need_terraform; ensure_state_bucket
   tf_init rehearsal
-  parts="$(python3 deploy/iam/split-policy.py --json)" || die "deploy/iam/split-policy.py couldn't split the policy."
+  parts="$(python3 deploy/iam/split-policy.py --env "$BMU_ENV_NAME" --json)" || die "deploy/iam/split-policy.py couldn't split the policy."
   local vars=(-var "account_id=$ACCOUNT_ID" -var "region=$AWS_REGION" -var "env_name=$BMU_ENV_NAME" -var "policy_parts=$parts")
   case "${1:-}" in
     "") ;;
@@ -1735,7 +1755,7 @@ pipeline_root() {  # pipeline_root [destroy]
   create="$(oidc_provider_create pipeline)" || exit 1
   # Deleting needs no answer from GitHub: any subject will do.
   if [ "${1:-}" = destroy ]; then subject="repo:$PIPELINE_REPO"; else subject="$(github_subject)" || exit 1; fi
-  parts="$(python3 deploy/iam/split-policy.py --json)" || die "deploy/iam/split-policy.py couldn't split the policy."
+  parts="$(python3 deploy/iam/split-policy.py --env "$BMU_ENV_NAME" --json)" || die "deploy/iam/split-policy.py couldn't split the policy."
   local vars=(-var "account_id=$ACCOUNT_ID" -var "region=$AWS_REGION" -var "environment=$ENV" -var "env_name=$BMU_ENV_NAME"
               -var "create_oidc_provider=$create" -var "github_subject=$subject" -var "policy_parts=$parts"
               -var "simulated_cspace=$SIMULATED_CSPACE")

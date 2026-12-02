@@ -48,8 +48,8 @@ variable "env_name" {
   type        = string
 
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,15}$", var.env_name))
-    error_message = "env_name must be 2 to 16 lowercase letters, digits or hyphens, starting with a letter."
+    condition     = can(regex("^[a-z][a-z0-9]{1,15}$", var.env_name)) && var.env_name != "tfstate"
+    error_message = "env_name must be 2 to 16 lowercase letters or digits, starting with a letter, and not tfstate: no hyphen, since each environment's deployer policy reaches only bmu-<env_name>-… (deploy/iam/split-policy.py)."
   }
 }
 

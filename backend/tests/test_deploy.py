@@ -353,9 +353,14 @@ def _split_policy():
     return module
 
 
-def test_the_deployer_policy_fits_in_three_managed_policies_each_with_the_region_deny():
+# Every committed environment's, and production's, which has no settings file yet (PA2).
+POLICY_ENVS = sorted(set(_split_policy().committed_envs()) | {"qa", "prod"})
+
+
+@pytest.mark.parametrize("env", POLICY_ENVS)
+def test_the_deployer_policy_fits_in_three_managed_policies_each_with_the_region_deny(env):
     sp = _split_policy()
-    policy = json.loads(sp.POLICY.read_text())
+    policy = sp.render(sp.POLICY, env)
     parts = sp.split(policy)
     assert 1 < len(parts) <= 3
     assert all(sp.size(p) <= 6144 and p["Statement"][0]["Sid"] == "OnlyItsRegion" for p in parts)
@@ -372,15 +377,62 @@ def test_the_deployer_policy_names_no_account_or_network_and_limits_writes_to_th
         resources = st["Resource"] if isinstance(st["Resource"], list) else [st["Resource"]]
         assert "serena" not in json.dumps(st), st["Sid"]  # a separate policy, not Serena's
         for r in resources:
-            # A named resource is the BMU's; the other forms are limited by tag or are generated IDs (README.md).
-            assert r == "*" or "bmu-" in r or ":log-group:/bmu/" in r or r.endswith((":vpc/*", ":route-table/*", ":security-group/*",
-                    ":security-group-rule/*", ":vpc-endpoint/*", ":certificate/*", "/managedruleset/*/*", ":key/*")), (st["Sid"], r)
+            # A named resource is the environment's own; the other forms are limited by tag or are generated IDs
+            # (README.md), and the state bucket is shared, each environment writing only its own key (below).
+            assert r == "*" or "bmu-@ENV@" in r or ":log-group:/bmu/@ENV@/" in r or r in ("arn:aws:s3:::bmu-tfstate-*", "arn:aws:s3:::bmu-tfstate-*/bmu/@ENV@/*") or r.endswith((
+                ":vpc/*", ":route-table/*", ":security-group/*", ":security-group-rule/*", ":vpc-endpoint/*",
+                ":certificate/*", "/managedruleset/*/*", ":key/*")), (st["Sid"], r)
     assert "cloudfront" not in text  # no CloudFront in UC Berkeley's account (BQ6): the load balancer is the front door
     # No Route 53 or Cloud Map, but the region Deny's exemption: Operations handles DNS (BQ32), and only the simulator
     # needs them, which the rehearsal's role alone gets (bmu-simulator-dns-policy.json). The exemption allows nothing.
     for st in policy["Statement"][1:]:
         assert not any(a.startswith(("route53:", "servicediscovery:")) for a in st["Action"]), st["Sid"]
-    assert _local("versions.tf", "name") == "bmu-${var.env_name}"  # every name the policy allows starts bmu-
+    assert _local("versions.tf", "name") == "bmu-${var.env_name}"  # every name the policy allows starts bmu-<env>
+
+
+def _resources(st):
+    return st["Resource"] if isinstance(st["Resource"], list) else [st["Resource"]]
+
+
+def test_each_environments_policy_reaches_only_its_own_names_tags_and_state():
+    """PA2 (decided 30 November 2026): QA's roles can't change production's resources, settings, state, secrets or keys,
+    nor production's QA's. Each name the policy allows is bmu-<env> or starts bmu-<env>- or bmu-<env>/ (no environment's
+    name has a hyphen, so no other environment's names start that way), and every tag condition names the
+    environment too."""
+    sp = _split_policy()
+    for env, other in (("qa", "prod"), ("prod", "qa")):
+        policy = sp.render(sp.POLICY, env)
+        assert "bmu-*" not in json.dumps(policy) and "/bmu/*" not in json.dumps(policy)
+        assert f"bmu-{other}" not in json.dumps(policy) and f"/bmu/{other}/" not in json.dumps(policy)
+        for st in policy["Statement"][1:]:
+            for r in _resources(st):
+                name = r.split(":", 5)[-1]
+                if "bmu" in name and r != "arn:aws:s3:::bmu-tfstate-*":
+                    assert re.search(rf"(^|[/:])(bmu-{env}([-/:]|$)|bmu/{env}/|aws-waf-logs-bmu-{env}(:|$)|bmu-tfstate-\*/bmu/{env}/)", name), (env, st["Sid"], r)
+            for op in st.get("Condition", {}).values():
+                for key in [k for k in op if k.endswith("Tag/project")]:
+                    assert op[key.replace("project", "environment")] == env, (env, st["Sid"])
+        writes = [st for st in policy["Statement"][1:] if any(r.startswith("arn:aws:s3:::bmu-tfstate-") for r in _resources(st))]
+        for st in writes:  # the shared state bucket: its own key's objects; the bucket itself is only read
+            for action in st["Action"]:
+                assert action.startswith(("s3:Get", "s3:List")) or _resources(st) == [f"arn:aws:s3:::bmu-tfstate-*/bmu/{env}/*"], (st["Sid"], action)
+    assert sp.committed_envs() and all(sp.ENV_NAME.match(e) for e in sp.committed_envs())
+
+
+@pytest.mark.parametrize("name", ["qa-x", "tfstate", "Qa", "q", "a" * 17])
+def test_a_name_that_could_reach_another_environments_resources_gets_no_policy(name):
+    sp = _split_policy()
+    with pytest.raises(ValueError, match="can't name an environment's policy"):
+        sp.render(sp.POLICY, name)
+
+
+def test_every_terraform_root_refuses_the_names_split_policy_refuses():
+    """The same rule in aws.sh, split-policy.py and each root's env_name validation."""
+    rule = 'can(regex("^[a-z][a-z0-9]{1,15}$", var.env_name)) && var.env_name != "tfstate"'
+    for f in ("app/variables.tf", "registry/main.tf", "pipeline/variables.tf", "rehearsal/variables.tf"):
+        assert rule in (DEPLOY / "terraform" / f).read_text(), f
+    assert '[[ "$BMU_ENV_NAME" =~ ^[a-z][a-z0-9]{1,15}$ ]] && [ "$BMU_ENV_NAME" != tfstate ]' in (DEPLOY / "aws.sh").read_text()
+    assert _split_policy().ENV_NAME.pattern == "^[a-z][a-z0-9]{1,15}$" and _split_policy().RESERVED == {"tfstate"}
 
 
 def test_the_simulators_dns_policy_is_only_route53_and_cloud_map():
@@ -392,9 +444,11 @@ def test_the_simulators_dns_policy_is_only_route53_and_cloud_map():
 
 def test_the_rehearsal_gets_the_parts_operations_attaches_and_never_museum_data(capsys):
     sp = _split_policy()
-    assert sp.main(["--json"]) == 0
+    assert sp.main(["--env", "devqar", "--json"]) == 0
     printed = json.loads(capsys.readouterr().out)
-    assert [json.loads(p) for p in printed] == sp.split(json.loads(sp.POLICY.read_text()))
+    assert [json.loads(p) for p in printed] == sp.split(sp.render(sp.POLICY, "devqar"))
+    aws_sh = (DEPLOY / "aws.sh").read_text()
+    assert aws_sh.count('split-policy.py --env "$BMU_ENV_NAME" --json') == 2 and "split-policy.py --json" not in aws_sh
     for conf in (DEPLOY / "environments").glob("*.conf"):
         text = conf.read_text()
         if not conf.name.endswith(".local.conf") and re.search(r"^REHEARSAL=true", text, re.M):
@@ -527,12 +581,13 @@ def test_every_setting_is_either_in_ssm_or_in_the_files():
 def test_the_deployer_only_reads_the_settings_in_ssm():
     """The account's administrator writes an environment's settings (./bmu aws settings push); the deployer, and so the
     pipeline's build, only reads them, and only the BMU's."""
-    policy = json.loads((DEPLOY / "iam" / "bmu-deployer-policy.json").read_text())
+    sp = _split_policy()
+    policy = sp.render(sp.POLICY, "qa")
     ssm = {st["Sid"]: (sorted(a for a in st["Action"] if a.startswith("ssm:")), st["Resource"])
            for st in policy["Statement"][1:] if any(a.startswith("ssm:") for a in st["Action"])}
     assert ssm == {
         "ReadMetadata": (["ssm:DescribeParameters"], "*"),  # names and metadata only, never values
-        "SettingsRead": (["ssm:GetParameters"], ["arn:aws:ssm:us-west-2:*:parameter/bmu-*/settings/*"]),
+        "SettingsRead": (["ssm:GetParameters"], ["arn:aws:ssm:us-west-2:*:parameter/bmu-qa/settings/*"]),
     }
     aws_sh = (DEPLOY / "aws.sh").read_text()
     assert 'echo "/$NAME/settings"' in aws_sh and _local("versions.tf", "name") == "bmu-${var.env_name}"
@@ -541,9 +596,9 @@ def test_the_deployer_only_reads_the_settings_in_ssm():
 def test_the_qa_settings_role_writes_only_qas_settings_and_never_the_account_check():
     """ucb-qa's SETTINGS_PROFILE (deploy/iam/README.md): its settings, RUNNING included, but not REAL_DATA_ACCOUNT,
     which only an administrator confirms (BP7); nothing outside SSM."""
-    text = (DEPLOY / "iam" / "bmu-qa-settings-policy.json").read_text()
-    assert not re.search(r"\d{12}", text)  # the repository is public
-    statements = {st["Sid"]: st for st in json.loads(text)["Statement"]}
+    assert not re.search(r"\d{12}", (DEPLOY / "iam" / "bmu-settings-policy.json").read_text())  # the repository is public
+    sp = _split_policy()
+    statements = {st["Sid"]: st for st in sp.render(sp.SETTINGS_POLICY, "qa")["Statement"]}
     assert all(a.startswith("ssm:") for st in statements.values() for a in st["Action"])
     assert statements["ReadMetadata"]["Action"] == ["ssm:DescribeParameters"]  # names, never values
     writes = statements["QaSettings"]

@@ -18,8 +18,8 @@ variable "env_name" {
   type        = string
 
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,15}$", var.env_name))
-    error_message = "env_name must be 2 to 16 lowercase letters, digits or hyphens, starting with a letter."
+    condition     = can(regex("^[a-z][a-z0-9]{1,15}$", var.env_name)) && var.env_name != "tfstate"
+    error_message = "env_name must be 2 to 16 lowercase letters or digits, starting with a letter, and not tfstate: no hyphen, since each environment's deployer policy reaches only bmu-<env_name>-… (deploy/iam/split-policy.py)."
   }
 }
 
@@ -29,10 +29,10 @@ variable "vpc_cidr" {
   default     = "10.43.0.0/16"
 }
 
-# The parts exactly as Operations attaches them: ./bmu aws makes them with deploy/iam/split-policy.py --json, so the
+# The parts exactly as Operations attaches them: ./bmu aws makes them with deploy/iam/split-policy.py --env <env_name> --json, so the
 # rehearsal tries the same managed policies, not another split of the same policy.
 variable "policy_parts" {
-  description = "The deployer policy's parts, each a policy document (JSON), from deploy/iam/split-policy.py --json."
+  description = "The deployer policy's parts, each a policy document (JSON), from deploy/iam/split-policy.py --env <env_name> --json."
   type        = list(string)
 
   validation {
