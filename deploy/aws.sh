@@ -101,7 +101,7 @@ load_env() {
   [ -f "$CONF" ] || die "No settings for environment '$ENV' ($CONF). Environments: $(ls "$ENV_DIR" | sed -n 's/\.conf$//p' | grep -v '\.local$' | tr '\n' ' ')"
   ACCOUNT_ID="" ALLOWED_CIDRS="" SIMULATED_CSPACE="" ENV_LABEL="" CSPACE_TENANTS="" TENANT="" CSPACE_URL=""
   WAF_ENABLED="" ORIGIN_DOMAIN="" ORIGIN_CERTIFICATE_ARN="" FRONT_DOOR="" DOMAIN_NAME="" PROTECT_DATA="" ALWAYS_RUN_TIME="" AUDIT_OBJECT_LOCK=""
-  REQUIRE_CLEAN="" WAF_MANAGED_RULES="" SETTINGS="" ALLOW_SELF_REVIEW="" REAL_DATA_ACCOUNT="" RUNNING=""
+  REQUIRE_CLEAN="" WAF_MANAGED_RULES="" SETTINGS="" ALLOW_SELF_REVIEW="" REAL_DATA_ACCOUNT="" RUNNING="" PREPRODUCTION=""
   VPC_ID="" APP_SUBNET_IDS="" LB_SUBNET_IDS="" CREATE_GATEWAY_ENDPOINTS="" REHEARSAL="" ADMIN_PROFILE="" SETTINGS_PROFILE=""
   # shellcheck disable=SC1090
   . "$CONF"
@@ -109,12 +109,19 @@ load_env() {
   # shellcheck disable=SC1090
   [ -f "$LOCAL" ] && . "$LOCAL"
   CERTIFICATE_ARN=""   # not a setting: load_certificate reads it from ../registry's state
-  # BP8: only the committed settings file may allow self-review, so allowing it is a reviewed change.
-  if [ -f "$LOCAL" ] && grep -Eq '^[[:space:]]*(ALLOW_SELF_REVIEW|REAL_DATA_ACCOUNT|RUNNING)=' "$LOCAL" ||
+  # BP8: only the committed settings file may allow self-review, so allowing it is a reviewed change. The same for
+  # PREPRODUCTION (BP14), which the deploy workflow reads from the committed file.
+  if [ -f "$LOCAL" ] && grep -Eq '^[[:space:]]*(ALLOW_SELF_REVIEW|PREPRODUCTION|REAL_DATA_ACCOUNT|RUNNING)=' "$LOCAL" ||
      grep -Eq '^[[:space:]]*(REAL_DATA_ACCOUNT|RUNNING)=' "$CONF"; then
-    die "ALLOW_SELF_REVIEW goes only in $CONF, the committed file (BP8); REAL_DATA_ACCOUNT and RUNNING only in SSM, where ./bmu aws pipeline, pause and resume put them. Remove them from $LOCAL or $CONF."
+    die "ALLOW_SELF_REVIEW and PREPRODUCTION go only in $CONF, the committed file (BP8, BP14); REAL_DATA_ACCOUNT and RUNNING only in SSM, where ./bmu aws pipeline, pause and resume put them. Remove them from $LOCAL or $CONF."
   fi
   case "${ALLOW_SELF_REVIEW:=false}" in true|false) ;; *) die "ALLOW_SELF_REVIEW must be true or false ($CONF)." ;; esac
+  if [ -n "$PREPRODUCTION" ]; then
+    [ "$PREPRODUCTION" != "$ENV" ] && [ -f "$ENV_DIR/$PREPRODUCTION.conf" ] ||
+      die "PREPRODUCTION in $CONF must name another environment in $ENV_DIR, not '$PREPRODUCTION'."
+    [ "$ALLOW_SELF_REVIEW" = false ] ||
+      die "$CONF has PREPRODUCTION, so it's a production environment: it can't have ALLOW_SELF_REVIEW=true (BP8)."
+  fi
   : "${AWS_PROFILE:?set AWS_PROFILE in $CONF}" "${AWS_REGION:?set AWS_REGION in $CONF}" "${BMU_ENV_NAME:?set BMU_ENV_NAME in $CONF}"
   # No hyphen: each environment's deployer policy reaches only bmu-<name>-… (deploy/iam/split-policy.py, PA2), so one
   # environment's name may not start another's resources' names. tfstate would be the state bucket's.
@@ -289,7 +296,7 @@ SSM_SETTINGS="ACCOUNT_ID ALLOWED_CIDRS SIMULATED_CSPACE ENV_LABEL CSPACE_TENANTS
   APP_SUBNET_IDS LB_SUBNET_IDS CREATE_GATEWAY_ENDPOINTS REHEARSAL AUDIT_OBJECT_LOCK"
 # Always from the files: what says how to reach the account, SETTINGS itself, and REQUIRE_CLEAN, a rule about the
 # checkout a deploy is run from, which belongs with the committed code.
-FILE_SETTINGS="AWS_PROFILE AWS_REGION BMU_ENV_NAME ADMIN_PROFILE SETTINGS_PROFILE SETTINGS REQUIRE_CLEAN ALLOW_SELF_REVIEW"
+FILE_SETTINGS="AWS_PROFILE AWS_REGION BMU_ENV_NAME ADMIN_PROFILE SETTINGS_PROFILE SETTINGS REQUIRE_CLEAN ALLOW_SELF_REVIEW PREPRODUCTION"
 # In SSM only, never pushed from the files (settings push leaves them alone) and never written by the build: the account
 # an administrator confirmed for UC Berkeley data (./bmu aws pipeline, BP7), and whether the services run (./bmu aws
 # pause and resume in a pipeline environment, BP5).
@@ -1664,7 +1671,7 @@ check_github_environments() {
     branches="$(gh_get "repos/$PIPELINE_REPO/environments/$name/deployment-branch-policies")"
     [ -n "$branches" ] || branches='{}'
     problem="$(NAME="$name" ENVIRONMENT="$ENV" REAL="$([ "$SIMULATED_CSPACE" = true ] && echo false || echo true)" \
-      ALLOW="$ALLOW_SELF_REVIEW" CONF="$CONF" BRANCHES="$branches" python3 -c '
+      ALLOW="$ALLOW_SELF_REVIEW" PROD="$([ -n "$PREPRODUCTION" ] && echo true || echo false)" CONF="$CONF" BRANCHES="$branches" python3 -c '
 import json, os, sys
 env, branches = json.load(sys.stdin), json.loads(os.environ["BRANCHES"])
 policy = env.get("deployment_branch_policy") or {}
@@ -1684,6 +1691,9 @@ if os.environ["NAME"] == os.environ["ENVIRONMENT"]:
             problems.append("Prevent self-review (it has UC Berkeley data; BP8 allows it only with ALLOW_SELF_REVIEW=true)")
         else:
             print("note: self-review is allowed (an environment with the simulated CollectionSpace)", file=sys.stderr)
+    # Production (PA5): only its reviewers approve, so an administrator of the repository may not skip them.
+    if os.environ["PROD"] == "true" and env.get("can_admins_bypass", True):
+        problems.append("Allow administrators to bypass configured protection rules turned off (production, PA5)")
 print("; ".join(problems))' <<<"$json")"
     [ -z "$problem" ] || problems="$problems
   $name needs: $problem"

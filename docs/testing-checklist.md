@@ -2067,6 +2067,93 @@ policies with `deploy/iam/out/bmu-qa-deployer-policy-part1.json` to `-part3.json
 - [ ] **9. A deploy.** The next real `ucb-qa` deploy through the pipeline (any merged change). Expected: it applies
   with no `AccessDenied`, and `./bmu aws status --env ucb-qa` shows the app healthy.
 
+## 46. Production's first deploy (not run yet: about two hours over a day or two, with Operations; after this pull request, #210's `CERTIFICATE_ARN` and Operations' production asks)
+
+BP14, built on branch `feature/production-environment`: `ucb-prod.conf`, the deploy workflow's check that
+production takes only a commit already deployed to `ucb-qa`, and `./bmu aws pipeline` refusing a production GitHub
+environment that lets administrators bypass its reviewers (PA5). CI checks these with stand-ins
+(`backend/tests/test_production.py`); this section deploys production through its pipeline for the first time.
+
+Who and where: each step names who runs it and on which computer. `rtl-BmuProdDeployer` is Operations' only, so every
+command that signs in as production's deployer is theirs. Never put production's account number, VPC, subnets, name,
+certificate ARN or ranges in this repository; they go only in SSM and the `.local.conf`.
+
+Before you start: this pull request and the one adding `CERTIFICATE_ARN` are merged. Operations has created
+`rtl-BmuProdDeployer` and `rtl-BmuProdSettings` (section 44, part C checks them) and given you production's VPC, its
+private and public subnets (two zones each), whether its S3 gateway endpoint is routed for the private subnets,
+production's campus name and their wildcard certificate's ARN.
+
+- [ ] **1. The GitHub environments.** *You, in the browser* (repository Settings › Environments; you need admin on
+  the repository):
+  - `ucb-prod-plan`: Deployment branches and tags: **Selected branches**, `main` only. No required reviewers.
+  - `ucb-prod`: the same branch rule; **Required reviewers**: Operations (the `rtl-ops` team) only; **Prevent
+    self-review** checked; **Allow administrators to bypass configured protection rules** unchecked.
+
+  Expected: both listed. Step 4 checks the rules again and refuses to go on if one is missing.
+- [ ] **2. Your settings profile and file.** *You, on your computer.* Add a profile for `rtl-BmuProdSettings`,
+  built like `bmu-qa-settings` (section 33, step 2), then write `ucb-prod.local.conf`, not committed:
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && arn="$(aws configure get role_arn --profile bmu-qa-settings)" && src="$(aws configure get source_profile --profile bmu-qa-settings)" && printf '\n[profile bmu-prod-settings]\nrole_arn = %s\nsource_profile = %s\nregion = us-west-2\nduration_seconds = 3600\n' "${arn%/*}/rtl-BmuProdSettings" "$src" >> ~/.aws/config && aws sts get-caller-identity --profile bmu-prod-settings --query Arn --output text
+  ```
+
+  Expected: `…:assumed-role/rtl-BmuProdSettings/…`. Then, in `deploy/environments/ucb-prod.local.conf`, one line
+  each: `SETTINGS_PROFILE=bmu-prod-settings`, `ACCOUNT_ID`, `VPC_ID`, `APP_SUBNET_IDS`, `LB_SUBNET_IDS`,
+  `CREATE_GATEWAY_ENDPOINTS` (`false` if the VPC's S3 gateway endpoint is routed for the private subnets),
+  `DOMAIN_NAME`, `CERTIFICATE_ARN`, `ALLOWED_CIDRS` (campus and VPN, as `ucb-qa`'s) and `CSPACE_TENANTS` (each
+  museum and its production CollectionSpace server, `https://` only). `ucb-prod.conf`'s comments list them.
+- [ ] **3. The settings into SSM.** *You, on your computer*, as `rtl-BmuProdSettings`:
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && ./bmu aws settings push --env ucb-prod
+  ```
+
+  Expected: it lists every setting it writes to `/bmu-prod/settings/all` and asks; answer `y`; `Done.` Then
+  `./bmu aws settings show --env ucb-prod` lists them, with nothing for `REAL_DATA_ACCOUNT` yet (step 4 sets it).
+- [ ] **4. The pipeline root.** *Operations, on their computer*, from their clone on `main`, with only
+  `ADMIN_PROFILE=<their admin profile>` in their `ucb-prod.local.conf`, and `gh` signed in as a repository admin:
+
+  ```bash
+  ./bmu aws pipeline --env ucb-prod
+  ```
+
+  Expected, in order: the GitHub environments pass (if `ucb-prod` lets administrators bypass, it stops with
+  `ucb-prod needs: Allow administrators to bypass configured protection rules turned off`: fix step 1, run again);
+  the warning about UC Berkeley data, where Operations types the account's number; "GitHub's OIDC provider: the
+  account's own"; Terraform's plan creating only `pipeline-bmu-ucb-prod-*` (roles, two CodeBuild projects, a log group,
+  the plans bucket) and nothing destroyed: `yes`; then `y` to set `AWS_ROLE_ARN` and `AWS_REGION` on both GitHub
+  environments.
+- [ ] **5. Production refuses a commit QA hasn't run.** *You, in GitHub*: Actions › Deploy › Run workflow, from
+  `main`, environment `ucb-prod`, at a commit `ucb-qa` hasn't applied (for example, right after this pull request
+  merges, before `ucb-qa`'s next deploy). Expected: the `preproduction` job fails with `Refused: commit … hasn't been
+  deployed to ucb-qa first`, and the plan and apply jobs don't run (nothing signs in to AWS). Then deploy `ucb-qa`
+  through its pipeline at that commit, with an apply (not a run with no changes), and go on.
+- [ ] **6. The first run: the registry.** *You or Operations, in GitHub*: Run workflow, `ucb-prod`. Expected: the
+  `preproduction` job passes ("was deployed to ucb-qa first"); the plan build creates the image repository
+  (`bmu-prod`) and, with `CERTIFICATE_ARN`, no certificate, and says `The registry has changes. This run applies only
+  them`. *Operations* reads the plan in the build's log and approves it in GitHub; if you started the run, you can't
+  approve it, and if Operations started it, another Operations person approves.
+- [ ] **7. The second run: the app.** Run the workflow again. Expected: the plan creates the app (tables, buckets
+  with Object Lock, KMS keys, the load balancer with Operations' certificate, the WAF, the services) and destroys
+  nothing. *Operations* reads it in the build's log and approves. The apply ends with the load balancer's name and
+  `DNS: <name> must point at the load balancer …`.
+- [ ] **8. The name.** *Operations*: point production's campus name (a CNAME) at the load balancer from step 7.
+- [ ] **9. The read-only accounts.** *Operations, on their computer*, as `rtl-BmuProdDeployer`, once per museum
+  (each museum's `BMU_Reader` account's password, which they type and which is never shown):
+
+  ```bash
+  ./bmu aws reader-secret pahma --env ucb-prod
+  ```
+
+  Expected: `Done`; then the same for `ucjeps`.
+- [ ] **10. Production is up.** *Operations*: `./bmu aws status --env ucb-prod`, which checks `/api/health`.
+  *You, on the VPN, in the browser*: the campus name, with no certificate warning; sign in to each museum. Off the
+  VPN and off campus: nothing answers. Don't run a job in production here: section 43 and the go-live checks come
+  with real work.
+- [ ] **11. A run with no changes.** Run the workflow once more. Expected: no changes, the apply job is skipped.
+
+Result:
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.

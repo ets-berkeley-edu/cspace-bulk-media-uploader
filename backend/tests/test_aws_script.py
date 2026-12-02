@@ -1341,6 +1341,27 @@ def test_settings_that_belong_elsewhere_are_refused(tree, line, where):
     assert local.exists()
 
 
+@pytest.mark.parametrize("committed, local, refusal", [
+    ("PREPRODUCTION=o", "", None),
+    ("PREPRODUCTION=t", "", "must name another environment"),  # itself
+    ("PREPRODUCTION=nowhere", "", "must name another environment"),
+    ("PREPRODUCTION=o\nALLOW_SELF_REVIEW=true", "", "can't have ALLOW_SELF_REVIEW=true"),
+    ("", "PREPRODUCTION=o", "go only in"),  # the deploy workflow reads only the committed file
+])
+def test_preproduction_is_another_environment_named_in_the_committed_file(tree, committed, local, refusal):
+    """BP14: production names its pre-production environment (ucb-qa) in its committed settings file."""
+    write_env(tree, local_extra=local + "\n" if local else "")
+    envs = tree / "deploy" / "environments"
+    (envs / "o.conf").write_text("AWS_PROFILE=o\nAWS_REGION=us-west-2\nBMU_ENV_NAME=other\n")
+    conf = envs / "t.conf"
+    conf.write_text(conf.read_text() + committed + "\n")
+    r = run(tree, "plan")
+    if refusal:
+        assert r.returncode == 1 and refusal in r.stderr, r.stderr
+    else:
+        assert "PREPRODUCTION" not in r.stderr and "ALLOW_SELF_REVIEW" not in r.stderr, r.stderr
+
+
 def test_pipeline_needs_settings_in_ssm(tree):
     write_env(tree)
     r = run(tree, "pipeline")

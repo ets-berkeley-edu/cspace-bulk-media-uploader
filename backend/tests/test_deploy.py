@@ -338,6 +338,8 @@ def test_each_museum_in_the_settings_has_a_configuration():
         lines = conf.read_text().splitlines()
         if any(l.startswith("SIMULATED_CSPACE=true") for l in lines):
             line = "CSPACE_TENANTS=pahma=simulator"  # the simulator is PAHMA alone (deploy/aws.sh); CSPACE_TENANTS is ignored
+        elif any(l.startswith("SETTINGS=ssm") for l in lines) and not any(l.startswith("CSPACE_TENANTS=") for l in lines):
+            continue  # production's museums are in SSM only (ucb-prod.conf); ./bmu aws checks them there (read_museums)
         else:
             line = next(l for l in lines if l.startswith("CSPACE_TENANTS="))
         for entry in line.split("=", 1)[1].strip('"').split():
@@ -353,7 +355,7 @@ def _split_policy():
     return module
 
 
-# Every committed environment's, and production's, which has no settings file yet (PA2).
+# Every committed environment's, production's (ucb-prod.conf) among them (PA2).
 POLICY_ENVS = sorted(set(_split_policy().committed_envs()) | {"qa", "prod"})
 
 
