@@ -75,6 +75,31 @@ run "names_and_sizes" {
   }
 }
 
+run "no_boundary_unless_asked" {
+  command = plan
+
+  assert {
+    condition     = aws_iam_role.web.permissions_boundary == null && aws_iam_role.worker.permissions_boundary == null && aws_iam_role.execution.permissions_boundary == null
+    error_message = "Without role_boundary (personal-dev, deployed by the account's administrator), the roles have no boundary."
+  }
+}
+
+run "the_environments_boundary_on_every_role" {
+  command = plan
+
+  variables {
+    env_name      = "qa"
+    image_uri     = "123456789012.dkr.ecr.us-west-2.amazonaws.com/bmu-qa:abc1234"
+    role_boundary = true
+  }
+
+  assert {
+    condition = alltrue([for r in [aws_iam_role.web, aws_iam_role.worker, aws_iam_role.execution] :
+    r.permissions_boundary == "arn:aws:iam::123456789012:policy/rtl-BmuQaRoleBoundary"])
+    error_message = "With role_boundary, the web, worker and execution roles all have rtl-Bmu<Env>RoleBoundary, the name the deployer policy requires (PA2)."
+  }
+}
+
 run "paused" {
   command = plan
 

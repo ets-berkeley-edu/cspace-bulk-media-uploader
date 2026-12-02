@@ -2343,6 +2343,74 @@ production's campus name and their wildcard certificate's ARN.
 
 Result:
 
+## 47. The app roles' permissions boundary (not run yet: about 30 minutes in the personal account with section 44's part A, then `ucb-qa` once Operations creates `rtl-BmuQaRoleBoundary`)
+
+Built on branch `feature/role-boundary` (PA2; `deploy/iam/README.md`, The app roles' permissions boundary). Each
+environment's web, worker and execution roles get a permissions boundary, `rtl-Bmu<Env>RoleBoundary`, that caps them
+to their own environment's resources, and the deployer may create or change those roles only with it. So even a
+deployer that writes a policy into its own environment's role reaching another environment's table gets nothing from
+it. CI checks the policies (`backend/tests/test_deploy.py`) and that Terraform sets the boundary
+(`deploy/terraform/app/tests`); this section checks it in AWS.
+
+Steps 1 to 4 are in the personal account, with section 44's two rehearsal environments deployed (its steps 2 and 3,
+which now also make each environment's boundary). Steps 5 and 6 are on `ucb-qa`.
+
+- [ ] **1. The roles have their boundary.** As `devqar`'s deployer:
+
+  ```bash
+  aws iam get-role --profile bmu-rehearsal-deploy --role-name bmu-devqar-web --query 'Role.PermissionsBoundary.PermissionsBoundaryArn' --output text
+  ```
+
+  Expected: `arn:aws:iam::<account>:policy/rtl-BmuDevqarRoleBoundary`. The same for `bmu-devqar-worker` and
+  `bmu-devqar-ecs-execution`.
+- [ ] **2. The deployer can't make a role without it, or with another environment's.** As `devqar`'s deployer, try to
+  create a role with no boundary, then with `devprodr`'s:
+
+  ```bash
+  aws iam create-role --profile bmu-rehearsal-deploy --role-name bmu-devqar-probe --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ecs-tasks.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+  ```
+
+  ```bash
+  aws iam create-role --profile bmu-rehearsal-deploy --role-name bmu-devqar-probe --permissions-boundary arn:aws:iam::<account>:policy/rtl-BmuDevprodrRoleBoundary --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ecs-tasks.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+  ```
+
+  Expected: both `AccessDenied` on `iam:CreateRole`. (If one succeeds, delete the role as the administrator,
+  `aws iam delete-role --profile bmu-personal --role-name bmu-devqar-probe`, and note it: the policy has a hole.)
+- [ ] **3. The deployer can't take the boundary off.** As `devqar`'s deployer:
+
+  ```bash
+  aws iam delete-role-permissions-boundary --profile bmu-rehearsal-deploy --role-name bmu-devqar-web
+  ```
+
+  Expected: `AccessDenied` on `iam:DeleteRolePermissionsBoundary`. Step 1's command still shows the boundary.
+- [ ] **4. A role can't reach the other environment, whatever its policy says.** As the administrator, ask IAM's
+  policy simulator whether `bmu-devqar-web` could read `devprodr`'s jobs table if its own policy allowed it (the
+  simulator takes the boundary into account; this changes nothing):
+
+  ```bash
+  aws iam simulate-principal-policy --profile bmu-personal --policy-source-arn arn:aws:iam::<account>:role/bmu-devqar-web --action-names dynamodb:GetItem --resource-arns arn:aws:dynamodb:us-west-2:<account>:table/bmu-devprodr-jobs --policy-input-list '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"dynamodb:*","Resource":"*"}]}' --query 'EvaluationResults[0].EvalDecision'
+  ```
+
+  Expected: `"implicitDeny"`. The same with `bmu-devqar-jobs`, its own table: `"allowed"`.
+
+**`ucb-qa`, after Operations creates `rtl-BmuQaRoleBoundary`**
+
+Before you start: Operations has created the customer managed policy `rtl-BmuQaRoleBoundary` from
+`deploy/iam/out/bmu-qa-role-boundary-policy.json` (`python3 deploy/iam/split-policy.py --env qa` makes it), and has
+attached QA's new parts to `rtl-BmuQaDeployer` and re-applied `ucb-qa`'s pipeline root (section 44, part B). Until
+both are done, don't deploy `ucb-qa`: the old policy can't set the boundary, and the new one can't change the roles
+without it.
+
+- [ ] **5. The plan sets the boundary and nothing else on the roles.** Start the Deploy workflow from `main` for
+  `ucb-qa` and read the plan in the AWS console. Expected: `aws_iam_role.web`, `.worker` and `.execution` are updated in
+  place, each with only `+ permissions_boundary = "arn:aws:iam::<account>:policy/rtl-BmuQaRoleBoundary"`; no role is
+  replaced; nothing else changes but the task definitions (a new image). Anything else: don't approve, and note it.
+- [ ] **6. The apply and the app.** Approve it. Expected: the apply ends with no `AccessDenied`; then, in the app,
+  open a job and its thumbnails (the web role's table, staged files and keys), and wait for the worker's next run, or
+  use Run now on a small job (its tables, keys and the reader secret): `./bmu aws logs web --env ucb-qa` and `logs
+  worker` show no `AccessDenied`. An `AccessDenied` there is an action the boundary leaves out: note the action and
+  resource.
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.

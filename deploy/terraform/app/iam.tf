@@ -34,10 +34,17 @@ data "aws_iam_policy_document" "ecs_execution_assume" {
   }
 }
 
+# The environment's permissions boundary (variables.tf, role_boundary): Operations' managed policy, outside both the
+# deployer's reach and Terraform's state, so neither can loosen it.
+locals {
+  role_boundary = var.role_boundary ? "arn:${local.partition}:iam::${local.account_id}:policy/rtl-Bmu${title(var.env_name)}RoleBoundary" : null
+}
+
 # Lets ECS pull the image and write the logs; the app's own permissions are the task roles below.
 resource "aws_iam_role" "execution" {
-  name               = "${local.name}-ecs-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_execution_assume.json
+  name                 = "${local.name}-ecs-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_execution_assume.json
+  permissions_boundary = local.role_boundary
 }
 
 resource "aws_iam_role_policy_attachment" "execution" {
@@ -175,8 +182,9 @@ data "aws_iam_policy_document" "worker" {
 }
 
 resource "aws_iam_role" "web" {
-  name               = "${local.name}-web"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.name}-web"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.role_boundary
 }
 
 resource "aws_iam_role_policy" "web" {
@@ -186,8 +194,9 @@ resource "aws_iam_role_policy" "web" {
 }
 
 resource "aws_iam_role" "worker" {
-  name               = "${local.name}-worker"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name                 = "${local.name}-worker"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.role_boundary
 }
 
 resource "aws_iam_role_policy" "worker" {

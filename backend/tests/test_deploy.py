@@ -437,6 +437,70 @@ def test_every_terraform_root_refuses_the_names_split_policy_refuses():
     assert _split_policy().ENV_NAME.pattern == "^[a-z][a-z0-9]{1,15}$" and _split_policy().RESERVED == {"tfstate"}
 
 
+# What AmazonECSTaskExecutionRolePolicy, attached to the execution role, allows (AWS managed; iam.tf).
+ECS_EXECUTION_ACTIONS = {"ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer",
+                         "ecr:BatchGetImage", "logs:CreateLogStream", "logs:PutLogEvents"}
+
+
+def _app_role_actions() -> set[str]:
+    """Every action the web and worker roles are given: their own statements (iam.tf), and what the key policies grant
+    them by name (kms.tf), which their permissions boundary limits too."""
+    iam_tf = (DEPLOY / "terraform" / "app" / "iam.tf").read_text()
+    actions = set(re.findall(r'"((?:dynamodb|s3|kms|secretsmanager):[A-Za-z]+)"', iam_tf))
+    kms_tf = (DEPLOY / "terraform" / "app" / "kms.tf").read_text()
+    for statement in re.split(r"\n  statement \{", kms_tf):
+        if re.search(r"aws_iam_role\.(web|worker)\.arn", statement) and 'effect    = "Deny"' not in statement:
+            for listed in re.findall(r"actions\s*=\s*\[([^\]]*)\]", statement):  # not the condition keys
+                actions |= set(re.findall(r'"(kms:[A-Za-z]+)"', listed))
+    return actions | ECS_EXECUTION_ACTIONS
+
+
+@pytest.mark.parametrize("env", ["qa", "prod"])
+def test_the_app_roles_boundary_allows_what_they_use_in_their_own_environment_only(env):
+    """PA2: whatever a deployer writes into a bmu-<env>-* role, the boundary keeps it to that environment's tables,
+    buckets, keys, secrets, images and logs; and it allows everything the app's roles are given."""
+    sp = _split_policy()
+    boundary = sp.render(sp.BOUNDARY_POLICY, env)
+    allowed = {a for st in boundary["Statement"] for a in st["Action"]}
+    assert all(st["Effect"] == "Allow" for st in boundary["Statement"])
+    assert sorted(_app_role_actions() - allowed) == []
+    assert not any(a.startswith(("iam:", "sts:")) or "*" in a for a in allowed)  # no way to widen itself
+    other = "prod" if env == "qa" else "qa"
+    for st in boundary["Statement"]:
+        for r in _resources(st):
+            assert r == "*" and st["Action"] == ["ecr:GetAuthorizationToken"] or f"bmu-{env}" in r or f"/bmu/{env}/" in r or (
+                r.endswith(":key/*") and st["Condition"]["StringEquals"]["aws:ResourceTag/environment"] == env), (st["Sid"], r)
+    assert f"bmu-{other}" not in json.dumps(boundary) and sp.size(boundary) <= 6144
+
+
+def test_the_deployer_changes_a_role_only_with_its_environments_boundary():
+    """CreateRole, PutRolePolicy, AttachRolePolicy and PutRolePermissionsBoundary need the role's boundary to be
+    rtl-Bmu<Env>RoleBoundary, the name Terraform (app/iam.tf) and the rehearsal (rehearsal/deployer.tf) use, and nothing
+    may remove it."""
+    sp = _split_policy()
+    policy = sp.render(sp.POLICY, "qa")
+    boundary_arn = "arn:aws:iam::*:policy/rtl-BmuQaRoleBoundary"
+    for st in policy["Statement"][1:]:
+        writes = {"iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:PutRolePermissionsBoundary"} & set(st["Action"])
+        if writes:
+            assert st["Condition"]["ArnEquals"]["iam:PermissionsBoundary"] == boundary_arn, st["Sid"]
+        assert "iam:DeleteRolePermissionsBoundary" not in st["Action"] and not any(
+            a.startswith(("iam:CreatePolicy", "iam:DeletePolicy", "iam:SetDefaultPolicyVersion")) for a in st["Action"]), st["Sid"]
+    name = "rtl-Bmu${title(var.env_name)}RoleBoundary"
+    assert f"policy/{name}" in (DEPLOY / "terraform" / "app" / "iam.tf").read_text()
+    assert f'name   = "{name}"' in (DEPLOY / "terraform" / "rehearsal" / "deployer.tf").read_text()
+    assert sp.main(["--env", "devqar", "--boundary-json"]) == 0
+
+
+def test_every_environment_deployed_with_the_deployer_policy_sets_its_roles_boundary():
+    for conf in (DEPLOY / "environments").glob("*.conf"):
+        text = conf.read_text()
+        if conf.name.endswith(".local.conf"):
+            continue
+        uses_policy = re.search(r"^(REHEARSAL=true|SETTINGS=ssm)\b", text, re.M)
+        assert bool(uses_policy) == bool(re.search(r"^ROLE_BOUNDARY=true\b", text, re.M)), conf.name
+
+
 def test_the_simulators_dns_policy_is_only_route53_and_cloud_map():
     policy = json.loads((DEPLOY / "iam" / "bmu-simulator-dns-policy.json").read_text())
     for st in policy["Statement"]:

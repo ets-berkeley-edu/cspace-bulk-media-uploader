@@ -1,15 +1,18 @@
-"""Make one environment's deployer policy, split into the customer managed policies Operations attaches, and its
-settings role's policy (deploy/iam/README.md).
+"""Make one environment's deployer policy, split into the customer managed policies Operations attaches, its
+settings role's policy and its app roles' permissions boundary (deploy/iam/README.md).
 
-    python3 deploy/iam/split-policy.py --env qa          # writes deploy/iam/out/bmu-qa-deployer-policy-part<N>.json
-                                                         # and deploy/iam/out/bmu-qa-settings-policy.json
+    python3 deploy/iam/split-policy.py --env qa          # writes deploy/iam/out/bmu-qa-deployer-policy-part<N>.json,
+                                                         # bmu-qa-settings-policy.json and
+                                                         # bmu-qa-role-boundary-policy.json
     python3 deploy/iam/split-policy.py --check           # only checks that every committed environment's fits
     python3 deploy/iam/split-policy.py --env qa --json   # prints the parts as a JSON list of documents, for ./bmu aws
                                                          # rehearsal-vpc and pipeline (policy_parts)
+    python3 deploy/iam/split-policy.py --env qa --boundary-json   # prints the boundary, compact, for rehearsal-vpc
 
 --env is the environment's BMU_ENV_NAME (qa, prod), not its ./bmu aws name (ucb-qa, ucb-prod).
 
-bmu-deployer-policy.json and bmu-settings-policy.json are the only copies of the policies: templates in which @ENV@
+bmu-deployer-policy.json, bmu-settings-policy.json and bmu-role-boundary-policy.json are the only copies of the
+policies: templates in which @ENV@
 stands for the environment's name and @Env@ for it capitalised (in a statement's Sid), so that QA's roles reach only
 bmu-qa-… and production's only bmu-prod-… (PA2). What's made from them is never stored (out/ isn't committed). A
 customer managed policy holds at most 6,144 characters, whitespace not counted, and a role at most 10 managed
@@ -24,6 +27,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 POLICY = HERE / "bmu-deployer-policy.json"
 SETTINGS_POLICY = HERE / "bmu-settings-policy.json"
+BOUNDARY_POLICY = HERE / "bmu-role-boundary-policy.json"
 ENVIRONMENTS = HERE.parent / "environments"
 OUT = HERE / "out"
 LIMIT = 6144
@@ -95,6 +99,8 @@ def main(argv: list[str]) -> int:
         for name in [env] if env else committed_envs():
             parts = split(render(POLICY, name))
             render(SETTINGS_POLICY, name)
+            if size(render(BOUNDARY_POLICY, name)) > LIMIT:
+                raise ValueError(f"{BOUNDARY_POLICY.name} is over {LIMIT} characters")
             print(f"{name}: {len(parts)} parts of at most {LIMIT} characters: " + ", ".join(str(size(p)) for p in parts))
         return 0
     if not env:
@@ -102,6 +108,9 @@ def main(argv: list[str]) -> int:
         return 2
     policy = render(POLICY, env)
     parts = split(policy)
+    if "--boundary-json" in argv:
+        print(json.dumps(render(BOUNDARY_POLICY, env), separators=(",", ":")))
+        return 0
     if "--json" in argv:
         print(json.dumps([json.dumps(p, separators=(",", ":")) for p in parts]))
         return 0
@@ -117,6 +126,9 @@ def main(argv: list[str]) -> int:
     name = f"bmu-{env}-settings-policy.json"
     (OUT / name).write_text(json.dumps(render(SETTINGS_POLICY, env), indent=2) + "\n")
     print(f"  {name}: the settings role's policy")
+    name = f"bmu-{env}-role-boundary-policy.json"
+    (OUT / name).write_text(json.dumps(render(BOUNDARY_POLICY, env), indent=2) + "\n")
+    print(f"  {name}: the app roles' permissions boundary, rtl-Bmu{env.capitalize()}RoleBoundary")
     print(f"Written to {OUT} (not committed).")
     return 0
 

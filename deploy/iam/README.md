@@ -27,10 +27,13 @@ environment's names start `bmu-<env>-`; `aws.sh`, `split-policy.py` and every Te
 
 For each environment, an IAM role with that environment's policy, attached as customer managed policies:
 
-| Environment | `BMU_ENV_NAME` | Deployer role | Its parts | Settings role |
-| --- | --- | --- | --- | --- |
-| `ucb-qa` | `qa` | `rtl-BmuQaDeployer` | `split-policy.py --env qa` | `rtl-BmuQaSettings` |
-| `ucb-prod` | `prod` | `rtl-BmuProdDeployer`: Operations only, for break-glass (PA2); the pipeline deploys production (PA5) | `split-policy.py --env prod` | `rtl-BmuProdSettings` |
+| Environment | `BMU_ENV_NAME` | Deployer role | Its parts | Settings role | App roles' boundary |
+| --- | --- | --- | --- | --- | --- |
+| `ucb-qa` | `qa` | `rtl-BmuQaDeployer` | `split-policy.py --env qa` | `rtl-BmuQaSettings` | `rtl-BmuQaRoleBoundary` |
+| `ucb-prod` | `prod` | `rtl-BmuProdDeployer`: Operations only, for break-glass (PA2); the pipeline deploys production (PA5) | `split-policy.py --env prod` | `rtl-BmuProdSettings` | `rtl-BmuProdRoleBoundary` |
+
+Create each environment's boundary policy before its role's new parts are used: the deployer may create and change the
+environment's app roles only with it (below, The app roles' permissions boundary).
 
 `rtl-BmuQaDeployer` has the same trust as `rtl-SerenaStage2Deployer` (assumed from the deployer's IAM Identity Center
 session; 1-hour sessions), and production's the same. It is a separate policy, modelled on Serena's stage 2 deployer
@@ -71,6 +74,29 @@ is the same for `prod`:
 
 What a changed setting does still goes through the pipeline: the next run plans it, and a reviewer approves it.
 Its profile is `SETTINGS_PROFILE` in `ucb-qa.local.conf`. Don't name it `bmu-…`, for the reason above.
+
+## The app roles' permissions boundary (`rtl-BmuQaRoleBoundary`, `rtl-BmuProdRoleBoundary`)
+
+Added 2 December 2026, with the split by environment (PA2). The deployer creates the app's three roles
+(`bmu-<env>-web`, `-worker` and `-ecs-execution`) and writes their policies, so on its own the split couldn't stop
+QA's deployer from writing a policy into a `bmu-qa-*` role that reaches production's tables, then running a task as
+that role. A permissions boundary closes that: a managed policy that caps what a role can do, whatever its own policies
+say. So, for each environment, a customer managed policy **`rtl-Bmu<Env>RoleBoundary`** (`rtl-BmuQaRoleBoundary`,
+`rtl-BmuProdRoleBoundary`), made from `bmu-role-boundary-policy.json` (`out/bmu-<env>-role-boundary-policy.json`,
+about 1,500 characters), and nothing attached to it: Terraform sets it as the three roles' boundary
+(`../terraform/app/iam.tf`, `ROLE_BOUNDARY=true` in the environment's committed settings file).
+
+- It allows only what the app's roles are given (`../terraform/app/iam.tf`, the key policies in `kms.tf`, and
+  `AmazonECSTaskExecutionRolePolicy`), on the environment's own tables, buckets, keys (by tag), secrets, image
+  repositories and log groups. No IAM or STS action. `backend/tests/test_deploy.py` checks both.
+- The deployer may `CreateRole`, `PutRolePolicy`, `AttachRolePolicy` and `PutRolePermissionsBoundary` on
+  `bmu-<env>-*` roles only when the role's boundary is that policy (`RolesOnlyWithTheBoundary`,
+  `RolesAttachOnlyEcsExecution`), and may never delete a boundary or create or change any managed policy. So neither
+  the deployer nor Terraform's state can loosen it: only Operations changes it.
+- `ucb-qa`'s roles were made without it: its next deploy after Operations creates `rtl-BmuQaRoleBoundary` and
+  attaches the new parts sets it on them (`PutRolePermissionsBoundary`), changing nothing else. Until both are done,
+  don't deploy `ucb-qa` from a commit with `ROLE_BOUNDARY=true`: the old policy can't set a boundary, and the new one
+  can't change the roles without it.
 
 ## How it was made
 
@@ -123,7 +149,8 @@ can create security groups and their rules, and the S3 and DynamoDB gateway endp
   resource, the exact list changes with provider versions, and they return only metadata.
 - `ssm:DescribeParameters` has no resource to scope to; it lists parameters' names and metadata, not their values,
   which `ssm:GetParameters` reads only under `parameter/bmu-<env>/settings/*`.
-- `iam:PassRole` is limited to `bmu-<env>-*` roles and to ECS tasks; the only managed policy that can be attached is
+- `iam:PassRole` is limited to `bmu-<env>-*` roles and to ECS tasks, and those roles can do no more than their
+  environment's permissions boundary allows (above); the only managed policy that can be attached is
   `AmazonECSTaskExecutionRolePolicy`.
 - The deployer can read and write its environment's own secrets (`bmu-<env>/*`): `./bmu aws` sets them without showing or storing
   them. The KMS key policies keep the deployer from using the BMU's keys to read saved passwords or staged files
