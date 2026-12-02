@@ -83,6 +83,9 @@ case "$*" in
   *"iam list-open-id-connect-providers"*) echo "${FAKE_OIDC_PROVIDERS:-}" ;;
   *"acm describe-certificate"*)
     case "$*" in *Certificate.Status*) echo "${FAKE_CERT_STATUS:-ISSUED}" ;;
+      *SubjectAlternativeNames*) echo "${FAKE_CERT_NAMES-*.example.invalid}" ;;
+      *InUseBy*) echo "${FAKE_CERT_IN_USE:-0}" ;;
+      *Certificate.DomainName*) echo "${FAKE_CERT_DOMAIN:-bmu-qa.example.invalid}" ;;
       *) printf 'CNAME\t_abc.bmu-qa.example.invalid.\t_xyz.acm-validations.aws.\n' ;; esac ;;
   *"secretsmanager put-secret-value"*)
     printf '%s\n' "$@" | grep -A1 -x -e --secret-id | tail -1 > "$FAKE_LOG_DIR/secret-id"
@@ -696,6 +699,86 @@ def test_a_domain_or_an_origin_domain_belongs_to_one_front_door(tree):
     assert r.returncode == 1 and "are for FRONT_DOOR=cloudfront" in r.stderr
 
 
+# Operations' certificate already in ACM (CERTIFICATE_ARN, as Serena's D310), in place of the one ../registry requests.
+OPS_CERT = f"arn:aws:acm:us-west-2:{ACCOUNT}:certificate/0a1b2c3d-0000-4000-8000-000000000000"
+
+
+def test_with_operations_certificate_the_registry_requests_none_and_the_load_balancer_takes_it(tree):
+    write_env(tree, museums=f"pahma={QA}", local_extra=ALB + f"CERTIFICATE_ARN={OPS_CERT}\n")
+    r = run(tree, "deploy", museums=f"pahma={QA}", front_door="alb", cert_arn="")
+    assert r.returncode == 0, r.stderr
+    assert tf_args(tree, "apply-registry")["domain_name"] == ""
+    assert tf_args(tree, "apply-app")["certificate_arn"] == OPS_CERT
+    assert "Operations adds this record" not in r.stdout
+
+
+# The old name: Operations' certificate may come with a new DOMAIN_NAME, and the BMU's own is kept under its own name.
+@pytest.mark.parametrize("in_use, registry_domain, note", [("1", "bmu-old.example.invalid", True), ("0", "", False)])
+def test_the_bmus_own_certificate_is_deleted_only_once_the_load_balancer_no_longer_uses_it(tree, in_use, registry_domain,
+                                                                                            note):
+    write_env(tree, museums=f"pahma={QA}", local_extra=ALB + f"CERTIFICATE_ARN={OPS_CERT}\n")
+    r = run(tree, "deploy", museums=f"pahma={QA}", front_door="alb", cert_in_use=in_use,
+            cert_domain="bmu-old.example.invalid")
+    assert r.returncode == 0, r.stderr
+    assert tf_args(tree, "apply-registry")["domain_name"] == registry_domain
+    assert tf_args(tree, "apply-app")["certificate_arn"] == OPS_CERT  # the listener always moves at once
+    assert ("next deploy deletes the BMU's own" in r.stderr) is note
+
+
+@pytest.mark.parametrize("names, covers", [
+    ("bmu-qa.example.invalid", True),
+    ("*.example.invalid", True),
+    ("other.example.invalid\t*.example.invalid", True),
+    ("*.invalid", False),  # a wildcard covers one label only
+    ("*.other.example.net", False),
+    ("example.invalid", False),
+    ("", False),
+])
+def test_operations_certificate_must_name_the_domain(tree, names, covers):
+    write_env(tree, museums=f"pahma={QA}", local_extra=ALB + f"CERTIFICATE_ARN={OPS_CERT}\n")
+    r = run(tree, "deploy", museums=f"pahma={QA}", front_door="alb", cert_arn="", cert_names=names)
+    assert (r.returncode == 0) is covers, r.stderr
+    if not covers:
+        assert "not bmu-qa.example.invalid" in r.stderr and not (tree / "log" / "terraform-apply-app").exists()
+
+
+def test_a_wildcard_name_is_never_expanded_as_a_file_name(tree):
+    (tree / "x.invalid").write_text("")  # deploy runs in the tree, where *.invalid would match this file
+    write_env(tree, museums=f"pahma={QA}", local_extra=ALB + f"CERTIFICATE_ARN={OPS_CERT}\n")
+    r = run(tree, "deploy", museums=f"pahma={QA}", front_door="alb", cert_arn="", cert_names="*.invalid")
+    assert r.returncode == 1 and "for *.invalid, not" in r.stderr
+
+
+@pytest.mark.parametrize("status", ["PENDING_VALIDATION", "EXPIRED"])
+def test_operations_certificate_not_issued_stops_the_deploy_before_the_app(tree, status):
+    write_env(tree, museums=f"pahma={QA}", local_extra=ALB + f"CERTIFICATE_ARN={OPS_CERT}\n")
+    r = run(tree, "deploy", museums=f"pahma={QA}", front_door="alb", cert_arn="", cert_status=status)
+    assert r.returncode == 1 and f"is {status}, not ISSUED" in r.stderr
+    assert "DOCKER build" not in r.stdout and not (tree / "log" / "terraform-apply-app").exists()
+
+
+@pytest.mark.parametrize("arn, message", [
+    ("bmu-qa.example.invalid", "must be a certificate's ARN"),
+    (OPS_CERT.replace("us-west-2", "us-east-1"), "only one in us-west-2"),
+    (OPS_CERT.replace(ACCOUNT, "999988887777"), "another account"),
+])
+def test_certificate_arn_is_a_certificate_in_the_environments_region_and_account(tree, arn, message):
+    write_env(tree, museums=f"pahma={QA}", local_extra=ALB + f"CERTIFICATE_ARN={arn}\n")
+    r = run(tree, "plan", museums=f"pahma={QA}", front_door="alb")
+    assert r.returncode == 1 and message in r.stderr, r.stderr
+
+
+def test_certificate_arn_goes_only_in_the_local_settings_and_only_with_alb(tree):
+    write_env(tree, museums=f"pahma={QA}", local_extra=ALB)
+    conf = tree / "deploy" / "environments" / "t.conf"
+    conf.write_text(conf.read_text() + f"CERTIFICATE_ARN={OPS_CERT}\n")
+    r = run(tree, "plan", museums=f"pahma={QA}", front_door="alb")
+    assert r.returncode == 1 and "CERTIFICATE_ARN in" in r.stderr and "not in" in r.stderr
+    write_env(tree, museums=f"pahma={QA}", local_extra=f"CERTIFICATE_ARN={OPS_CERT}\n")
+    r = run(tree, "plan", museums=f"pahma={QA}")
+    assert r.returncode == 1 and "CERTIFICATE_ARN is for FRONT_DOOR=alb" in r.stderr
+
+
 @pytest.mark.parametrize("deployed, now", [(None, "alb"), ("cloudfront", "alb"), ("alb", "cloudfront")])
 def test_a_deployed_environments_front_door_never_changes(tree, deployed, now):
     """None: deployed before FRONT_DOOR existed, so behind CloudFront."""
@@ -1096,6 +1179,7 @@ def test_settings_set_with_no_value_removes_the_setting(tree):
     (("AWS_PROFILE", "x"), "isn't a setting ./bmu aws keeps in SSM"),
     (("PROTECT_DATA", "yes"), "PROTECT_DATA must be true or false"),
     (("WAF_MANAGED_RULES", "on"), "WAF_MANAGED_RULES must be count or block"),
+    (("CERTIFICATE_ARN", "bmu-qa.example.invalid"), "CERTIFICATE_ARN must be a certificate's ARN"),
     (("ALLOWED_CIDRS", "a", "b"), "SETTING [VALUE]"),
 ])
 def test_settings_set_refuses_what_it_cant_set(tree, args, message):

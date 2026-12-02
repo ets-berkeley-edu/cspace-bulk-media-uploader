@@ -2067,6 +2067,94 @@ policies with `deploy/iam/out/bmu-qa-deployer-policy-part1.json` to `-part3.json
 - [ ] **9. A deploy.** The next real `ucb-qa` deploy through the pipeline (any merged change). Expected: it applies
   with no `AccessDenied`, and `./bmu aws status --env ucb-qa` shows the app healthy.
 
+## 45. Operations' certificate on ucb-qa (not run yet: about 45 minutes, on `ucb-qa`, after this pull request is merged)
+
+Built on branch `feature/existing-certificate`, as Serena's D310: with `CERTIFICATE_ARN`, the load balancer takes a
+certificate Operations already has in ACM (their wildcard for the campus domain) in place of the BMU's own, and the
+registry requests none (`deploy/README.md`, Terraform). CI checks the rules with a stand-in AWS CLI
+(`backend/tests/test_aws_script.py`): the certificate must be in the environment's region and account, `ISSUED`, and
+name `DOMAIN_NAME` exactly or as a one-label wildcard; the BMU's own certificate is kept, under the name it was issued
+for, until the load balancer no longer uses it. This section moves `ucb-qa` to its campus name and checks it in AWS.
+
+Who and where: steps 1 to 8 are yours, on your computer and in GitHub. Step 9 is Operations'.
+
+Before you start:
+- Operations has given you the campus name (written `bmu-qa.<campus domain>` below; it stays out of this
+  repository) and has pointed it (a CNAME) at the load balancer. `ucb-qa` is deployed through its pipeline, on `main`
+  with this pull request merged.
+- You're signed in: `aws sso login --sso-session berkeley`. The commands use the profiles `bmu-qa-deploy` (reads
+  ACM) and `bmu-qa-settings` (writes the settings, `SETTINGS_PROFILE` in `ucb-qa.local.conf`).
+
+- [ ] **1. Find Operations' wildcard certificate.** It must be in the cspace account, in `us-west-2`:
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && aws acm list-certificates --profile bmu-qa-deploy --region us-west-2 --query 'CertificateSummaryList[].[DomainName,Status,Type,CertificateArn]' --output text
+  ```
+
+  Expected: a line for `*.<campus domain>`, `ISSUED`, `AMAZON_ISSUED`. Copy its ARN (the last column) for step 3;
+  don't paste it anywhere else. If there's none, or it's `IMPORTED`, stop and ask Operations: an imported
+  certificate isn't renewed by ACM. You'll also see the BMU's own, for the current name.
+- [ ] **2. The campus name points at the load balancer.**
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && dig +short bmu-qa.<campus domain> && ./bmu aws status --env ucb-qa
+  ```
+
+  Expected: `dig` shows the load balancer's name (`bmu-qa-….us-west-2.elb.amazonaws.com`) and then its addresses,
+  the same load balancer `status` names. Off the VPN, `dig` may show nothing (campus DNS); connect first.
+- [ ] **3. Set the name and the certificate in SSM**, as `rtl-BmuQaSettings`. Each command shows the change and asks
+  `Write this to SSM?`: answer `y`.
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && ./bmu aws settings set --env ucb-qa DOMAIN_NAME bmu-qa.<campus domain>
+  ```
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && ./bmu aws settings set --env ucb-qa CERTIFICATE_ARN <the ARN from step 1>
+  ```
+
+  Expected: `~ DOMAIN_NAME=bmu-qa.<campus domain> (was bmu-qa.<old domain>)`, then `+ CERTIFICATE_ARN=arn:aws:acm:…`,
+  and `Done.` after each. A mistyped ARN is refused (`CERTIFICATE_ARN must be a certificate's ARN`) and nothing is
+  written.
+- [ ] **4. Look at the plan from your computer** (read-only, as the deployer):
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && set -o pipefail; ./bmu aws plan --env ucb-qa 2>&1 | tfsummary
+  ```
+
+  Expected: no `AccessDenied`, and no stop saying the certificate isn't `ISSUED` or isn't for the name. Two changes
+  in place: the load balancer's HTTPS listener (`certificate_arn`, to Operations') and the staging bucket's CORS rule
+  (its allowed origin, to the new name); the `url` output changes to the new name. Nothing is destroyed or replaced.
+  The pipeline applies it, not this command.
+- [ ] **5. First pipeline run: the move.** GitHub › Actions › Deploy › Run workflow, from `main`, environment
+  `ucb-qa`. In the plan build's log (`cwlog-csv`, or the `aws logs filter-log-events` commands in
+  `rtl-team-notes/_team/tools/cwlog-csv/README.md`), expected:
+  - `Note: the load balancer still uses the BMU's own certificate (for bmu-qa.<old domain>). This deploy moves it to
+    CERTIFICATE_ARN's, and the next deploy deletes the BMU's own.`
+  - The registry: `No changes` (the BMU's own certificate is kept, under its old name).
+  - The app: the same changes as step 4 (plus the task definitions, replaced for the new image if `main` moved).
+
+  Approve it. The apply ends with `Apply complete!` and the new name in `url`.
+- [ ] **6. The app on its new name.** On the VPN, open `https://bmu-qa.<campus domain>/`. Expected: no certificate
+  warning; the browser's certificate viewer shows `*.<campus domain>`, issued by Amazon. Sign in to PAHMA QA, and
+  start one upload of a small image and cancel it before running (checks the staging bucket's CORS for the new name).
+  The old name now gets a certificate warning, if it still resolves: expected, it's no longer the load balancer's.
+- [ ] **7. Second pipeline run: the BMU's own certificate goes.** Run the Deploy workflow again. Expected: the plan
+  build says `The registry has changes. This run applies only them`, with `aws_acm_certificate.app[0] will be
+  destroyed` and nothing else (`0 to add, 0 to change, 1 to destroy`). Approve it.
+- [ ] **8. Third run: nothing left, and Operations' certificate untouched.** Run the Deploy workflow once more.
+  Expected: no changes, and the apply job is skipped. Then:
+
+  ```bash
+  cd ~/dev/src/rtl/cspace-bulk-media-uploader && aws acm list-certificates --profile bmu-qa-deploy --region us-west-2 --query 'CertificateSummaryList[].[DomainName,Status,InUse]' --output text
+  ```
+
+  Expected: the BMU's own certificate for the old name is gone; Operations' wildcard is still `ISSUED` and in use.
+- [ ] **9. Operations: the old name.** Ask Operations to remove the old name's DNS record and the old certificate's
+  validation record, which nothing uses any more.
+
+Result:
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.
