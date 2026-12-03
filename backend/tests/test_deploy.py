@@ -421,6 +421,28 @@ def test_each_environments_policy_reaches_only_its_own_names_tags_and_state():
     assert sp.committed_envs() and all(sp.ENV_NAME.match(e) for e in sp.committed_envs())
 
 
+@pytest.mark.parametrize("env", ["qa", "prod"])
+def test_the_deployer_policy_allows_the_load_balancer_its_exact_name(env):
+    """The load balancer is named bmu-<env> exactly (alb.tf: local.name), with no suffix, so a pattern bmu-<env>-*
+    misses it and its listeners: production's first deploy was refused CreateLoadBalancer (December 3, 2026)."""
+    import fnmatch
+    sp = _split_policy()
+    policy = sp.render(sp.POLICY, env)
+    arn = "arn:aws:elasticloadbalancing:us-west-2:111122223333:"
+    names = {
+        "elasticloadbalancing:CreateLoadBalancer": f"{arn}loadbalancer/app/bmu-{env}/50dc6c495c0c9188",
+        "elasticloadbalancing:CreateListener": f"{arn}listener/app/bmu-{env}/50dc6c495c0c9188/f2f7dc8efc522ab2",
+        "elasticloadbalancing:CreateTargetGroup": f"{arn}targetgroup/bmu-{env}-web/73e2d6bc24d8a067",
+        "elasticloadbalancing:ModifyLoadBalancerAttributes": f"{arn}loadbalancer/app/bmu-{env}/50dc6c495c0c9188",
+        "wafv2:AssociateWebACL": f"{arn}loadbalancer/app/bmu-{env}/50dc6c495c0c9188",
+    }
+    for action, resource in names.items():
+        allowed = [st for st in policy["Statement"][1:] if st["Effect"] == "Allow" and action in st["Action"]
+                   and any(fnmatch.fnmatchcase(resource, r) for r in _resources(st))]
+        assert allowed, (env, action, resource)
+    assert 'name               = local.name' in (DEPLOY / "terraform" / "app" / "alb.tf").read_text()
+
+
 @pytest.mark.parametrize("name", ["qa-x", "tfstate", "Qa", "q", "a" * 17])
 def test_a_name_that_could_reach_another_environments_resources_gets_no_policy(name):
     sp = _split_policy()
