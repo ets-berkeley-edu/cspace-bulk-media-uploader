@@ -238,10 +238,10 @@
         "elasticloadbalancing:CreateTargetGroup"
       ],
       "Resource": [
-        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@-*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@/*",
         "arn:aws:elasticloadbalancing:us-west-2:*:targetgroup/bmu-@ENV@-*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:listener/app/bmu-@ENV@-*/*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:listener-rule/app/bmu-@ENV@-*/*/*/*"
+        "arn:aws:elasticloadbalancing:us-west-2:*:listener/app/bmu-@ENV@/*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:listener-rule/app/bmu-@ENV@/*/*/*"
       ],
       "Condition": {
         "StringEquals": {
@@ -272,10 +272,10 @@
         "elasticloadbalancing:SetSubnets"
       ],
       "Resource": [
-        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@-*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@/*",
         "arn:aws:elasticloadbalancing:us-west-2:*:targetgroup/bmu-@ENV@-*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:listener/app/bmu-@ENV@-*/*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:listener-rule/app/bmu-@ENV@-*/*/*/*"
+        "arn:aws:elasticloadbalancing:us-west-2:*:listener/app/bmu-@ENV@/*/*",
+        "arn:aws:elasticloadbalancing:us-west-2:*:listener-rule/app/bmu-@ENV@/*/*/*"
       ],
       "Condition": {
         "StringEquals": {
@@ -291,7 +291,7 @@
         "elasticloadbalancing:SetWebAcl"
       ],
       "Resource": [
-        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@-*/*"
+        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@/*"
       ]
     },
     {
@@ -410,7 +410,7 @@
       "Resource": [
         "arn:aws:wafv2:us-west-2:*:regional/webacl/bmu-@ENV@/*",
         "arn:aws:wafv2:us-west-2:*:regional/managedruleset/*/*",
-        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@-*/*"
+        "arn:aws:elasticloadbalancing:us-west-2:*:loadbalancer/app/bmu-@ENV@/*"
       ]
     },
     {
