@@ -61,7 +61,7 @@ def test_simulator_controls_are_passed_on_and_only_known_ones(api, login, demo, 
     api.post("/api/_demo/sim/reset", json={"params": {}})
     assert fake.delay == 0 and fake.term_renames == {}
     objects = api.get("/api/_demo/sim/objects").json()["objects"]
-    assert len(objects) == 14 and fake.seeded == ["bmu"]  # it resets empty, then the BMU's samples are seeded again
+    assert len(objects) == 18 and fake.seeded == ["bmu"]  # it resets empty, then the BMU's samples are seeded again
 
 
 def test_a_real_server_is_reported_not_passed_on(api, login, demo):
@@ -144,7 +144,7 @@ def test_reset_everything_clears_jobs_files_audit_and_schedule_and_keeps_the_sig
     status = api.get("/api/_demo/status").json()
     assert status["browserUploadMbps"] == 0 and status["sim"]["delay"] == 0
     assert len(fake.media) < media_before and len(fake.media) == 1  # the simulated CollectionSpace is back to its samples
-    assert len(fake.objects) == 14 and fake.seeded == ["bmu"]  # reset empty, then seeded again
+    assert len(fake.objects) == 18 and fake.seeded == ["bmu"]  # reset empty, then seeded again
     assert api.get("/api/me").status_code == 200  # still signed in
     assert new_job(api, "After")  # and the prototype works again
 
@@ -166,7 +166,7 @@ def test_the_shared_simulator_is_never_reset(api, login, demo, add_uploaded, ser
     assert r.status_code == 200, r.text
     assert api.get("/api/jobs").json()["jobs"] == []  # the BMU's own data is gone
     assert len(fake.media) == media_before and serenas.csid in stores["cinefiles"].media  # the simulator's isn't
-    assert len(fake.objects) == 14 and fake.seeded == ["bmu"]  # seeding again added nothing
+    assert len(fake.objects) == 18 and fake.seeded == ["bmu"]  # seeding again added nothing
 
 
 def test_reset_everything_is_refused_while_a_job_runs_and_against_a_real_server(api, login, demo, services):

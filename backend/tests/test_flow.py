@@ -977,9 +977,9 @@ def test_checking_a_queued_job_changes_nothing_and_reports_a_newly_protected_fil
     job = _queued_job(api, add_uploaded, ["15-1234_a.jpg"])
     before = services.storage.get_row(job, 1)
     assert not before["restricted"] and not before.get("protected")
-    # after scheduling, the object gets a NAGPRA status in CollectionSpace
+    # after scheduling, the object gets a culturally sensitive status in CollectionSpace
     obj = next(o for o in fake.objects.values() if o["objectNumber"] == "15-1234" and not o["deleted"])
-    obj["sensitivity"] = {"nagpraStatus": "under NAGPRA review"}
+    obj["sensitivity"] = {"objectStatus": ["culturally sensitive"]}
     row = dict(before); row.pop("lookups", None)  # as if the stored lookups had aged out
     services.storage.put_row(job, row, guard=False)
     stored = services.storage.get_row(job, 1)

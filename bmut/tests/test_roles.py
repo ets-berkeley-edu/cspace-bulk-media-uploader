@@ -4,7 +4,8 @@ browser of its own signed in once (conftest.signed_in_browser). The tests run in
 drafts, as two people would work. Move to Drafts is in test_drafts_and_queue.py, which holds jobs in the queue.
 
 The files are named for the simulator's Objects (the fakecspace package's BMU set): 15-1240 and 15-1234 exist, 20-0777
-doesn't, 12-2001 is sensitive and 12-2003 has a soft access note. The test stack's web app has the simulator's
+doesn't, 12-2001 is culturally sensitive and 12-2004 is from a US site with burial usage (both protected). The test
+stack's web app has the simulator's
 read-only account (bmureader), so an intern's checks find what exists."""
 from __future__ import annotations
 
@@ -171,17 +172,18 @@ def test_submit_from_drafts_is_off_when_a_document_needs_fixing(admin: WebDriver
 
 def test_an_interns_checks_use_the_read_only_account(intern: WebDriver, base_url: str) -> None:
     """Section 2k, steps 2 to 4: a missing Object is a real finding; a sensitive Object's file is protected, with a
-    reason that doesn't say why; a soft access note is a warning that doesn't say what kind."""
+    reason that doesn't say why, for either of PAHMA's rules (the US-site rule reads the place hierarchy with the
+    read-only account too)."""
     editor = EditorPage(intern, base_url)
     made["checks"] = editor.make_draft("bmut intern checks", {"20-0777_1.jpg": "Needs fixing",
                                                               "12-2001_1.jpg": "Found — will link",
-                                                              "12-2003_1.jpg": "Found — will link"})
+                                                              "12-2004_1.jpg": "Found — will link"})
     assert "Must fix: No object 20-0777 in CollectionSpace." in " ".join(editor.checks_of(1))
-    reason = editor.protected_reason(2)
-    assert reason == "marked sensitive in CollectionSpace"
-    assert "Object 12-2003 has a note about access in CollectionSpace" in " ".join(editor.checks_of(3))
-    for hidden in ("Human Remains", "culturally", "publication restriction", "preference"):
-        assert hidden not in reason + " ".join(editor.checks_of(3))
+    for n in (2, 3):
+        reason = editor.protected_reason(n)
+        assert reason == "marked sensitive in CollectionSpace"
+        for hidden in ("culturally", "US site", "burial"):
+            assert hidden not in reason + " ".join(editor.checks_of(n))
     editor.new_job()
 
 
@@ -193,7 +195,6 @@ def test_staff_see_the_full_reasons(admin: WebDriver, base_url: str) -> None:
     drafts.click(drafts.button(made["checks"], "edit"))
     editor.wait_for_url(f"/job/{made['checks']}")
     editor.wait_for_text(editor.COUNTS, "3 documents")
-    assert editor.protected_reason(2) == "culturally sensitive object in the Human Remains department"
-    assert "Object 12-2003 has a display or publication restriction at the preference or recommendation level" in \
-        " ".join(editor.checks_of(3))
+    assert editor.protected_reason(2) == "culturally sensitive object"
+    assert editor.protected_reason(3).startswith("object from a US site with burial")
     editor.new_job()
