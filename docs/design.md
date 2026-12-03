@@ -1112,7 +1112,7 @@ The conventional approach is simpler and worked for the legacy BMU at 100 rows, 
 
 Two CollectionSpace roles, BMU\_Intern and BMU\_Staff, replace BMU\_Scheduler and the rule that anyone who can create Media records can use the BMU. Decided with Richard on 4 October 2026. All of it is built and merged into `main` (pull requests #46 to #51, 4 and 5 October 2026): the two roles and the sign-in rules; each job's Created by and its Open to interns / Staff only setting; Submit from the Drafts list and Move to Drafts; the read-only service account for interns' checks; the three kinds of result; and Submit for review. The sections below give each decision and, under "As built", how the prototype does it. Next is the Selenium suite (part 7).
 
-**Before the roles are deployed to any tenant.** BMU\_Staff, BMU\_Intern and BMU\_Reader must exist in that tenant's CollectionSpace, and every BMU user must have one of the first two. If that tenant's `accountperms` doesn't list the `vocabularies` or `structureddates` resources, no staff member can sign in at all. Run `scripts/check_cspace.py --roles` against the tenant first.
+**Before the roles are deployed to any tenant.** BMU\_Staff, BMU\_Intern and BMU\_Reader must exist in that tenant's CollectionSpace, and every BMU user must have one of the first two. If that tenant's `accountperms` doesn't list the `vocabularies` or `structureddates` resources, no staff member can sign in at all. Run `scripts/check_cspace.py --roles` against the tenant first, and `scripts/check_cspace_roles.py`, which lists the three roles with their permissions and the reader account's roles (checked on PAHMA production, 3 December 2026).
 
 **The two roles**
 

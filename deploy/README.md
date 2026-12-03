@@ -155,6 +155,10 @@ AWS Secrets Manager.
    Organization authorities, vocabularies and the date parser.
 2. Create one account for the BMU, for example `bmu-reader@<museum>`, with only that role. Give it a long random
    password from a password manager. Nobody signs in with it by hand.
+3. Check both: `scripts/check_cspace_roles.py --tenant <museum>`, signed in as an account that can read roles and
+   accounts (it lists the BMU's roles with their permissions, and the reader's roles), then
+   `scripts/check_cspace.py --object <a real object number>`, signed in as the reader account (every step `OK`).
+   Don't confuse it with the legacy BMU's account, which can write.
 
 **In AWS (you)**
 1. `./bmu aws deploy` creates one empty secret per museum, `bmu-<env>/cspace-reader/<museum>`, and lets the web
