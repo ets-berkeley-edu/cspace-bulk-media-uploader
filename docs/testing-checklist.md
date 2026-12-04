@@ -1858,8 +1858,8 @@ cd <your clone> && ./bmu aws logs worker --env ucb-qa
 The design's Retention and audit, Tamper resistance (built on branch `feature/audit-object-lock`, BMU issue 207):
 with `AUDIT_OBJECT_LOCK=true`, the staging bucket has S3 Object Lock on, with no default retention, and the app
 writes each audit file with a governance retention of 365 days. The backend tests check this against moto; this
-section checks it in AWS, where it matters. CloudTrail data events for the audit files are not built yet (design:
-Open questions, Blocking production): when they are, they get a section of their own.
+section checks it in AWS, where it matters. CloudTrail data events for the audit files (the audit trail,
+`AUDIT_TRAIL`) are tried on `ucb-qa` in section 49.
 
 Before you start: Operations has added `s3:PutBucketObjectLockConfiguration` to production's deployer role (it is in
 `deploy/iam/bmu-deployer-policy.json` since 1 December 2026), and production's settings have `PROTECT_DATA=true` and
@@ -2430,6 +2430,98 @@ only the files' headers and "via" comments changed. Claude also ran the backend 
    `backend` job pass.
 4. If a file loses its pins or `dependencies` fails, tell Claude: the fallback is to switch Dependabot off for
    `/backend` pip and run `backend/pin-requirements.sh --upgrade` in a scheduled workflow.
+
+## 49. The audit trail, on ucb-qa (not run yet: about 45 minutes, once Operations has agreed to the BMU's own trail and re-attached parts 2 and 3)
+
+Branch `feature/audit-trail` (design: Retention and audit, Tamper resistance). With `AUDIT_TRAIL=true`, Terraform
+makes the BMU's own CloudTrail trail, `bmu-<env>-audit`. It records every write to the audit table and to `audit/`
+in the staging bucket (data events only), into a bucket of its own, `bmu-<env>-audit-trail-<account>-<region>`,
+which the web and worker roles can't reach. `terraform test` and `test_deploy.py` check the trail, its selectors and
+its bucket's policy against a simulated AWS; this section checks that the deployer can make it, that CloudTrail
+writes to the bucket, and that the app's audit writes are recorded. On `ucb-qa` there is no Object Lock, so the
+trail's bucket is still emptied by `destroy`.
+
+Before you start, Operations has done three things for `ucb-qa` (deploy/iam/README.md):
+
+- agreed to the BMU's own trail, rather than adding data events to Control Tower's organisation trail;
+- re-attached parts 2 and 3 of QA's deployer policy to `rtl-BmuQaDeployer`
+  (`python3 deploy/iam/split-policy.py --env qa` writes them; part 1 is unchanged);
+- applied the pipeline root again (`./bmu aws pipeline --env ucb-qa`, as an administrator), so that the deploy
+  pipeline's build role has the new parts too.
+
+Without them, the deploy stops with `AccessDenied` on `cloudtrail:CreateTrail` (or `DescribeTrails`), after
+creating the trail's bucket.
+
+Every command below runs from your clone, signed in with `aws sso login --sso-session berkeley`:
+
+```bash
+cd <your clone>
+```
+
+- [ ] **1. Nothing changes until it's turned on.** In the plan of the next `ucb-qa` deploy with this branch merged
+  (the Deploy workflow's plan job, or `./bmu aws plan --env ucb-qa`), look for `cloudtrail` and `audit_trail`.
+  Expected: none of either, apart from the new output `audit_trail_bucket = ""`.
+- [ ] **2. Turn it on.** Set the setting in SSM's settings document:
+
+  ```bash
+  ./bmu aws settings set --env ucb-qa AUDIT_TRAIL true
+  ```
+
+  Then run the Deploy workflow for `ucb-qa`. Expected, in its plan: 8 to add for the trail, and nothing replaced or
+  destroyed:
+  - `aws_s3_bucket.audit_trail[0]` and its `ownership_controls`, `public_access_block`,
+    `server_side_encryption_configuration`, `versioning`, `lifecycle_configuration` and `policy`;
+  - `aws_cloudtrail.audit[0]`, with two `advanced_event_selector` blocks and no `event_selector`.
+
+  There should be no `aws_s3_bucket_object_lock_configuration.audit_trail` (that comes only with
+  `AUDIT_OBJECT_LOCK`). The task definitions change as on every deploy (the new image). Approve the apply. Expected:
+  it finishes with no `AccessDenied`. If one appears, note the action and stop: Operations' parts are out of date.
+- [ ] **3. The trail is logging what it should.** Check the trail and its selectors:
+
+  ```bash
+  aws cloudtrail get-trail-status --profile bmu-qa-deploy --name bmu-qa-audit --query '{IsLogging:IsLogging,LatestDeliveryError:LatestDeliveryError}'
+  ```
+
+  ```bash
+  aws cloudtrail get-event-selectors --profile bmu-qa-deploy --trail-name bmu-qa-audit --query 'AdvancedEventSelectors[].Name'
+  ```
+
+  Expected: `"IsLogging": true` and no `LatestDeliveryError`, then the two names `Writes to the audit files` and
+  `Writes to the audit table`.
+- [ ] **4. Make some audit entries.** Sign in to the app as a staff member. Make a draft with one synthetic file,
+  **Submit** it, choose **Edit** on it in the Job queue (it goes back to Drafts), then **Delete** it. Each of these
+  three writes an audit entry, and nothing is created in PAHMA QA (the job never runs). Note the time.
+- [ ] **5. The trail recorded them.** CloudTrail delivers its log files within about 15 minutes, so wait that long.
+  Then find the trail's bucket and list the writes it recorded:
+
+  ```bash
+  b=$(aws s3api list-buckets --profile bmu-qa-deploy --query "Buckets[?starts_with(Name, 'bmu-qa-audit-trail-')].Name" --output text)
+  ```
+
+  ```bash
+  for key in $(aws s3api list-objects-v2 --profile bmu-qa-deploy --bucket "$b" --prefix AWSLogs/ --query 'Contents[?contains(Key, `/CloudTrail/`)].Key' --output text); do aws s3 cp "s3://$b/$key" - --profile bmu-qa-deploy | gunzip; done | jq -r '.Records[] | [.eventTime, .eventName, (.userIdentity.sessionContext.sessionIssuer.userName // .userIdentity.type), (.requestParameters.tableName // .requestParameters.key // "")] | @tsv'
+  ```
+
+  Expected: a `PutItem` on `bmu-qa-audit` by `bmu-qa-web` for each of step 4's three actions, at about the time you
+  noted, and nothing from any other table or from `staging/`. (Audit files, under `audit/`, are written only for
+  large runs and deletions, so there may be none.) The output names roles and tables only; if you paste it anywhere,
+  check it has no account number.
+- [ ] **6. Log file validation (optional).** Signed in with your RTL-Developer profile (the deployer has no
+  `cloudtrail:ListPublicKeys`), check that no log file was changed or removed since step 2:
+
+  ```bash
+  p=$(aws configure list-profiles | grep '^RTL-Developer-')
+  ```
+
+  ```bash
+  aws cloudtrail validate-logs --profile "$p" --trail-arn "$(aws cloudtrail describe-trails --profile "$p" --trail-name-list bmu-qa-audit --query 'trailList[0].TrailARN' --output text)" --start-time <step 2's time, e.g. 2026-12-04T17:00:00Z>
+  ```
+
+  Expected: every digest file and log file `valid`, and no `INVALID`. An `AccessDenied` on reading the bucket means
+  the RTL-Developer permission set can't read it: skip this step and note it.
+- [ ] **7. Leave it on, or turn it off.** It costs little (the audit writes are few). To turn it off,
+  `./bmu aws settings set --env ucb-qa AUDIT_TRAIL false` and run the Deploy workflow: its plan destroys the trail
+  and its bucket (8 to destroy; the bucket is emptied first, since `ucb-qa` doesn't protect its data).
 
 ## Not tests, but still open
 
