@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Regenerates the backend's pinned requirements files (exact versions with hashes) from pyproject.toml,
-# requirements-sim.in and requirements-tools.in. Never edit requirements*.txt by hand: change pyproject.toml (or one of
-# the .in files) and run this.
+# Regenerates the backend's pinned requirements files (exact versions with hashes) from requirements.in,
+# requirements-sim.in, requirements-dev.in and requirements-tools.in. Never edit requirements*.txt by hand: change the
+# .in file and run this. Dependabot reruns pip-compile with the options in each .txt file's header, which works only
+# because each file is compiled from .in files alone (not pyproject.toml or an extra).
 #
 # Needs Python 3.11 (.python-version: the Python that CI and the images run) with the tools installed:
 #   pip install --require-hashes -r backend/requirements-tools.txt
 #
-#   backend/pin-requirements.sh                          keep every pin; add or drop what pyproject.toml changed
+#   backend/pin-requirements.sh                          keep every pin; add or drop what the .in files changed
 #   backend/pin-requirements.sh --upgrade                move every package to its newest allowed version
 #   backend/pin-requirements.sh --upgrade-package boto3  move one package (repeat the option for more)
 #
@@ -21,12 +22,12 @@ if [ "$version" != "$(cat ../.python-version)" ]; then
 fi
 
 options=(--quiet --generate-hashes --allow-unsafe --strip-extras)
-# The app: its dependencies, and setuptools to build it (--all-build-deps), so nothing unpinned is installed.
-pip-compile "${options[@]}" --all-build-deps "$@" -o requirements.txt pyproject.toml
+# The app: its dependencies and setuptools to build it, so nothing unpinned is installed.
+pip-compile "${options[@]}" "$@" -o requirements.txt requirements.in
 # The simulated CollectionSpace (the fakecspace package) for its own image and the tests: constrained to the app's pins.
 pip-compile "${options[@]}" "$@" -o requirements-sim.txt requirements-sim.in
-# The tests: the app's pins plus the dev extra (pytest, moto, python-hcl2) and the simulator (requirements-sim.in).
-# (setuptools, to build the BMU, is in the dev extra: --all-build-deps can't be used with a requirements-sim.in.)
-pip-compile "${options[@]}" --extra dev -c requirements.txt "$@" -o requirements-dev.txt pyproject.toml requirements-sim.in
+# The tests: the app's pins (requirements-dev.in constrains to requirements.txt) plus pytest, moto, python-hcl2 and the
+# simulator.
+pip-compile "${options[@]}" "$@" -o requirements-dev.txt requirements-dev.in
 # pip-tools and pip-audit, in their own file so they never change the app's or the tests' versions.
 pip-compile "${options[@]}" "$@" -o requirements-tools.txt requirements-tools.in

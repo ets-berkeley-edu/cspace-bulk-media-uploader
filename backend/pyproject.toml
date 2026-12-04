@@ -4,27 +4,10 @@ version = "0.1.0"
 description = "Prototype of the new CollectionSpace Bulk Media Uploader (BMU) for UC Berkeley tenants"
 license = { text = "Copyright The Regents of the University of California. Educational, research and not-for-profit use; see LICENSE" }
 requires-python = ">=3.11"
-dependencies = [
-  "fastapi>=0.115",
-  "uvicorn[standard]>=0.30",
-  "httpx>=0.27",
-  "boto3>=1.34",
-  "cryptography>=42",
-  "pydantic-settings>=2.3",
-  "pyyaml>=6",
-  "defusedxml>=0.7",
-  "python-multipart>=0.0.9",
-  "pillow>=10",
-  "tzdata>=2024.1",  # America/Los_Angeles for the job schedule, also where the OS has no time zone database
-]
-
-[project.optional-dependencies]
-dev = [
-  "pytest>=8",
-  "moto[server,dynamodb,s3,kms]>=5",
-  "python-hcl2>=7",  # reads deploy/terraform in tests/test_deploy.py
-  "setuptools>=68",  # builds the BMU itself for the tests (pip install --no-build-isolation -e .)
-]
+# The dependencies are in requirements.in (the app) and requirements-dev.in (the tests), compiled into the
+# hash-pinned requirements files by pin-requirements.sh, so that Dependabot can update them. The BMU is always
+# installed from those files, then itself with --no-deps.
+dependencies = []
 
 [build-system]
 requires = ["setuptools>=68"]
