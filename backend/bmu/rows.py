@@ -8,7 +8,7 @@ from typing import Any, Callable
 from .cspace import CSpaceClient, CSpaceError
 from .cspace.client import display_name
 from .filetypes import SUPPORTED_EXTENSIONS, SUPPORTED_HINT
-from .sensitivity import evaluate as evaluate_sensitivity, hides_document
+from .sensitivity import PlacesUnreadable, evaluate as evaluate_sensitivity, hides_document
 from .tenant import AUTHORITY_REF, LANGUAGE_REF, OBJECT_STEPS, PRESETTABLE, Tenant, parse_filename
 
 EDITABLE = {"handling", "obj", "idnum", "date", "restricted", "type", "language", "creator", "contributor",
@@ -419,7 +419,10 @@ def check_rows(tenant: Tenant, rows: list[dict], client: CSpaceClient, perms: di
     def places(ref_name: str) -> list[str]:
         """A place's broader places (a sensitivity rule reads them), once per place in this call."""
         if ("places", ref_name) not in batch:
-            batch[("places", ref_name)] = client.broader_places(ref_name)
+            try:
+                batch[("places", ref_name)] = client.broader_places(ref_name)
+            except CSpaceError as e:  # the rules then protect the document in case (sensitivity.PlacesUnreadable)
+                raise PlacesUnreadable(e.code) from e
         return batch[("places", ref_name)]
 
     def sensitivity(r: dict, csid: str) -> dict | None:
@@ -435,7 +438,9 @@ def check_rows(tenant: Tenant, rows: list[dict], client: CSpaceClient, perms: di
             return None
         if ("objectSensitivity", csid) not in batch:
             batch[("objectSensitivity", csid)] = evaluate_sensitivity(tenant.sensitivity, client.get_object(csid), places)  # type: ignore[assignment]
-        entry = {"value": csid, **batch[("objectSensitivity", csid)], "at": int(now)}  # type: ignore[dict-item]
+        found: dict = batch[("objectSensitivity", csid)]  # type: ignore[assignment]
+        # an answer that couldn't read the object's places isn't kept: the next check asks again
+        entry = {"value": csid, **found, "at": 0 if found.get("placesUnread") else int(now)}
         r.setdefault("lookups", {})["objectSensitivity"] = entry
         return entry
 
@@ -606,6 +611,9 @@ def check_rows(tenant: Tenant, rows: list[dict], client: CSpaceClient, perms: di
                 out.append({"level": "warn", "text": f"Couldn't read object {r.get('obj')}'s sensitivity in CollectionSpace ({e.code})."})
             if sens is not None:
                 apply_sensitivity(tenant, r, sens, set_publish=set_publish)
+                if sens.get("placesUnread"):
+                    out.append({"level": "warn", "text": f"Couldn't read all of object {r.get('obj')}'s sensitivity in CollectionSpace "
+                                                         f"({sens['placesUnread'][0]}), so this document is protected in case. Check again later."})
         out += sensitivity_checks(tenant, r)
         idn = r.get("idnum") or ""
         if not idn:

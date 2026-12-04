@@ -116,8 +116,9 @@ staff_permissions:
 # The ETL doesn't read the NAGPRA fields or the access restrictions (collectionobjects_anthropology); neither does the
 # BMU. Text matches ignore case, as the ETL's do. The simulator (fakecspace 0.5.0 and later) has a sample Object for
 # each test. Confirm on a tenant with `python scripts/check_cspace.py --object <number> --show-object`.
-# VERIFY on PAHMA: the staff and BMU_Reader roles can read placeauthorities and relations (the place hierarchy);
-# if not, each such document gets "Couldn't read object ...'s sensitivity".
+# VERIFY on PAHMA: staff accounts and the BMU_Reader role can read placeauthorities and relations (the place hierarchy;
+# deploy/README.md, scripts/check_cspace_roles.py). If not, the "culturally" rule still decides, and the US-site rule
+# protects the document in case (its other tests hold, the place unknown), with a warning.
 sensitivity:
   summary: "At PAHMA, the BMU protects the documents of objects whose images the public portal withholds; Restricted controls each image."
   explain:

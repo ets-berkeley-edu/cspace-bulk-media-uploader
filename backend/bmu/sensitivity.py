@@ -14,6 +14,10 @@ ETLs read). "within" limits the conditions to one repeating group (for example o
 A protect rule with hides: true is one the museum's public portal ETL withholds the object's documents for (the
 Public portal column); hides_types limits that to these content types. The tenant's legacy_documentation lists the
 documents such an ETL shows anyway (hides_document).
+
+When the place lookup raises PlacesUnreadable, a broader_places condition counts as holding: the rule protects the
+document if its other conditions hold, but isn't counted as hiding it, and the answer names the failure
+(placesUnread) so it isn't kept. A failed lookup never cancels another rule.
 """
 from __future__ import annotations
 
@@ -23,6 +27,10 @@ from xml.etree.ElementTree import Element
 from defusedxml import ElementTree as SafeET
 
 Places = Callable[[str], list[str]]  # a place refName -> the place and its broader places, root first
+
+
+class PlacesUnreadable(Exception):
+    """A place lookup couldn't read the place hierarchy (the message says why). Other errors aren't caught."""
 
 
 def _local(tag: str) -> str:
@@ -67,8 +75,12 @@ def _values(scope: Element, c: dict[str, Any], places: Places | None) -> list[st
     return [name for e in elements for name in places((e.text or "").strip())]
 
 
-def _cond(scope: Element, c: dict[str, Any], places: Places | None) -> bool:
-    vals = [v.lower() for v in _values(scope, c, places)]
+def _cond(scope: Element, c: dict[str, Any], places: Places | None, unread: list[str]) -> bool:
+    try:
+        vals = [v.lower() for v in _values(scope, c, places)]
+    except PlacesUnreadable as e:
+        unread.append(str(e))
+        return True  # couldn't read the places: assume the condition holds, so the document is protected, not missed
     if c.get("present"):
         return bool(vals)
     if "contains" in c:
@@ -85,31 +97,33 @@ def _scopes(root: Element, within: str | None) -> Iterable[Element]:
     return (e for e in root.iter() if _local(e.tag) == within) if within else [root]
 
 
-def _matches(root: Element, rule: dict[str, Any], places: Places | None) -> bool:
+def _matches(root: Element, rule: dict[str, Any], places: Places | None, unread: list[str]) -> bool:
     def holds(scope: Element) -> bool:
-        return (all(_cond(scope, c, places) for c in rule.get("all", []))
-                and (not rule.get("any") or any(_cond(scope, c, places) for c in rule["any"])))
+        return (all(_cond(scope, c, places, unread) for c in rule.get("all", []))
+                and (not rule.get("any") or any(_cond(scope, c, places, unread) for c in rule["any"])))
 
     return any(holds(scope) for scope in _scopes(root, rule.get("within")))
 
 
 def evaluate(config: dict[str, Any] | None, object_xml: bytes, places: Places | None = None) -> dict[str, Any]:
     """{"protect": [reasons], "warn": [reasons], "hides": bool, "hidesFor": [content types, or None for every
-    document, per hiding rule]} for an Object record. places looks up a place's broader places (rules with
-    broader_places need it)."""
-    out: dict[str, Any] = {"protect": [], "warn": [], "hides": False, "hidesFor": []}
+    document, per hiding rule], "placesUnread": [why, for each failed place lookup]} for an Object record. places
+    looks up a place's broader places (rules with broader_places need it)."""
+    out: dict[str, Any] = {"protect": [], "warn": [], "hides": False, "hidesFor": [], "placesUnread": []}
     if not config:
         return out
     root = SafeET.fromstring(object_xml)
     for rule in config.get("protect", []):
-        if _matches(root, rule, places):
+        unread: list[str] = []
+        if _matches(root, rule, places, unread):
             out["protect"].append(rule["reason"])
-            if rule.get("hides"):
+            out["placesUnread"] += unread
+            if rule.get("hides") and not unread:  # unconfirmed: protected, but not counted as hidden
                 out["hides"] = True
                 types = rule.get("hides_types")
                 out["hidesFor"].append([str(t).lower() for t in types] if types else None)
     if not out["protect"]:  # a soft signal matters only when the file isn't protected anyway
-        out["warn"] = [r["reason"] for r in config.get("warn", []) if _matches(root, r, places)]
+        out["warn"] = [r["reason"] for r in config.get("warn", []) if _matches(root, r, places, [])]
     return out
 
 

@@ -28,9 +28,17 @@ from defusedxml import ElementTree as SafeET
 from bmu.tenant import load_tenant
 
 # What BMU_Reader must read for interns' checks (deploy/README.md): Objects, Media, the Person and Organization
-# authorities, vocabularies and the date parser.
+# authorities, vocabularies and the date parser; and, where the tenant's sensitivity rules walk the place hierarchy
+# (PAHMA), relations and the Place authority (reader_needs).
 READER_NEEDS = {"collectionobjects", "media", "personauthorities", "orgauthorities", "vocabularies", "structureddates"}
+PLACE_NEEDS = {"relations", "placeauthorities"}
 READER_ROLE = "BMU_Reader"
+
+
+def reader_needs(sensitivity: dict) -> set[str]:
+    rules = [*sensitivity.get("protect", []), *sensitivity.get("warn", [])]
+    walks = any(c.get("broader_places") for r in rules for c in [*r.get("all", []), *r.get("any", [])])
+    return READER_NEEDS | PLACE_NEEDS if walks else set(READER_NEEDS)
 
 
 def local(tag):
@@ -97,7 +105,7 @@ def main():
         if not perms:
             print("      (no permissions)")
         if r.get("displayName") == READER_ROLE:
-            missing = sorted(READER_NEEDS - {res for res, ag in perms.items() if "R" in ag})
+            missing = sorted(reader_needs(t.sensitivity) - {res for res, ag in perms.items() if "R" in ag})
             writes = sorted(res for res, ag in perms.items() if set(ag) - {"R", "L"})
             ok = not missing and not writes
             problems += not ok

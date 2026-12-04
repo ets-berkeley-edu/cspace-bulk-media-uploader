@@ -1,6 +1,6 @@
 """Protected files (design: Protected files): set automatically from the linked Object's sensitivity."""
 import pytest
-from bmu.sensitivity import evaluate, hides_document
+from bmu.sensitivity import PlacesUnreadable, evaluate, hides_document
 from bmu.storage import now
 from bmu.tenant import load_tenant
 
@@ -77,7 +77,7 @@ def test_the_etl_doesnt_read_nagpra_fields_or_access_restrictions():
     assert "warn" not in cfg
     for level in ("restriction", "preference"):
         out = evaluate(cfg, pahma_object(restriction=("displayVisualRestriction", level)), places)
-        assert out == {"protect": [], "warn": [], "hides": False, "hidesFor": []}
+        assert out == {"protect": [], "warn": [], "hides": False, "hidesFor": [], "placesUnread": []}
     assert evaluate(cfg, pahma_object(nagpra="sacred object"), places)["protect"] == []
 
 
@@ -114,6 +114,49 @@ def test_a_rule_reading_broader_places_needs_a_place_lookup():
         evaluate(cfg, pahma_object(place="Cusco, Peru", usage=["burial"]))
     # an object with no field collection place never asks
     assert evaluate(cfg, pahma_object(usage=["burial"]), lambda ref: pytest.fail(ref))["protect"] == []
+
+
+def test_a_failed_place_lookup_protects_in_case_and_cancels_no_other_rule():
+    """When the place hierarchy can't be read, the US-site rule protects the document if its other conditions hold,
+    without counting as hiding it; the "culturally" rule is decided as always. Other errors aren't caught."""
+    cfg = load_tenant("pahma").sensitivity
+
+    def unreadable(ref):
+        raise PlacesUnreadable("forbidden")
+
+    both = evaluate(cfg, pahma_object(status="culturally affiliated", place="Cusco, Peru", usage=["burial"]), unreadable)
+    assert both["protect"] == [CULTURALLY, US_SITE] and both["hidesFor"] == [None] and both["placesUnread"] == ["forbidden"]
+    burial = evaluate(cfg, pahma_object(place="Cusco, Peru", usage=["burial"]), unreadable)
+    assert burial["protect"] == [US_SITE] and not burial["hides"] and burial["placesUnread"]
+    # nothing else would make the object sensitive: the place doesn't matter, and the answer can be kept
+    plain = evaluate(cfg, pahma_object(place="Cusco, Peru", usage=["ceremony"]), unreadable)
+    assert plain["protect"] == [] and plain["placesUnread"] == []
+
+    def broken(ref):
+        raise RuntimeError("not a place lookup failure")
+
+    with pytest.raises(RuntimeError):
+        evaluate(cfg, pahma_object(place="Cusco, Peru", usage=["burial"]), broken)
+
+
+def test_a_document_is_protected_in_case_when_the_places_cant_be_read(api, login, add_uploaded, fake):
+    """An account that can't read place terms: 12-2001 (culturally) is decided as always; 12-2004 (US site, burial)
+    is protected in case, with a warning, and asked again at the next check."""
+    login()
+    job = new_job(api)
+    fake.perm_overrides["admin"] = {"placeauthorities": ""}
+    add_uploaded(job, ["12-2001.jpg", "12-2004.jpg", "12-2005.jpg"])
+    rows = by_file(api.post(f"/api/jobs/{job}/check").json()["rows"])
+    assert rows["12-2001.jpg"]["protected"] == {"reason": CULTURALLY, "hides": True}
+    for name in ("12-2004.jpg", "12-2005.jpg"):  # both are burial objects; the place decides, and it can't be read
+        r = rows[name]
+        assert r["protected"] == {"reason": US_SITE, "hides": False} and r["restricted"]
+        assert any(c["level"] == "warn" and "protected in case" in c["text"] for c in r["checks"])
+    fake.perm_overrides["admin"] = {}
+    rows = by_file(api.post(f"/api/jobs/{job}/check").json()["rows"])
+    assert rows["12-2004.jpg"]["protected"] == {"reason": US_SITE, "hides": True}
+    assert rows["12-2005.jpg"]["protected"] is None
+    assert not any("protected in case" in c["text"] for r in rows.values() for c in r["checks"])
 
 
 def test_the_public_portal_shows_legacy_documentation_and_the_us_rule_hides_only_images():
