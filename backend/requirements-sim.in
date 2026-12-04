@@ -4,4 +4,4 @@
 # requirements-sim.txt, constrained to the BMU's pins. A change to the simulator is a new release of the package,
 # then a new pin here.
 -c requirements.txt
-fakecspace[server]==0.4.0
+fakecspace[server]==0.5.0
