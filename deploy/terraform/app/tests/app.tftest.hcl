@@ -271,6 +271,94 @@ run "audit_object_lock_needs_protected_data" {
   expect_failures = [var.audit_object_lock]
 }
 
+run "audit_trail_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(aws_cloudtrail.audit) == 0 && length(aws_s3_bucket.audit_trail) == 0
+    error_message = "No trail or trail bucket unless audit_trail is set."
+  }
+
+  assert {
+    condition     = output.audit_trail_bucket == ""
+    error_message = "The output is empty without the trail."
+  }
+}
+
+run "audit_trail_records_writes_to_the_audit_table_and_files_only" {
+  command = plan
+
+  variables {
+    audit_trail = true
+  }
+
+  assert {
+    condition     = aws_cloudtrail.audit[0].name == "bmu-dev-audit" && aws_s3_bucket.audit_trail[0].bucket == "bmu-dev-audit-trail-123456789012-us-west-2"
+    error_message = "The trail is bmu-<env>-audit (the name the deployer policy allows) and its bucket bmu-<env>-audit-trail-<account>-<region>."
+  }
+
+  assert {
+    condition     = !aws_cloudtrail.audit[0].is_multi_region_trail && !aws_cloudtrail.audit[0].include_global_service_events && aws_cloudtrail.audit[0].enable_log_file_validation
+    error_message = "One region, no global service events (management events, in the organisation trail), log file validation on."
+  }
+
+  assert {
+    condition     = length(aws_cloudtrail.audit[0].advanced_event_selector) == 2 && length(aws_cloudtrail.audit[0].event_selector) == 0
+    error_message = "Two advanced selectors and no basic ones: no management events, which the organisation trail already records."
+  }
+
+  assert {
+    condition = alltrue([for s in aws_cloudtrail.audit[0].advanced_event_selector :
+      contains([for f in s.field_selector : f.field if contains(coalesce(f.equals, []), "Data")], "eventCategory") &&
+    contains([for f in s.field_selector : f.field if contains(coalesce(f.equals, []), "false")], "readOnly")])
+    error_message = "Each selector is data events, writes only."
+  }
+
+  assert {
+    condition = one(flatten([for s in aws_cloudtrail.audit[0].advanced_event_selector : [
+      for f in s.field_selector : coalesce(f.starts_with, []) if f.field == "resources.ARN"
+    ]])) == "arn:aws:s3:::bmu-dev-staging-123456789012-us-west-2/audit/"
+    error_message = "The S3 selector covers the audit files (audit/ in the staging bucket), not the staged files."
+  }
+
+  assert {
+    condition = one(flatten([for s in aws_cloudtrail.audit[0].advanced_event_selector : [
+      for f in s.field_selector : coalesce(f.equals, []) if f.field == "resources.ARN"
+    ]])) == "arn:aws:dynamodb:us-west-2:123456789012:table/bmu-dev-audit"
+    error_message = "The DynamoDB selector covers the audit table only."
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket_object_lock_configuration.audit_trail) == 0 && aws_s3_bucket.audit_trail[0].force_destroy
+    error_message = "Without audit_object_lock and protect_data (ucb-qa), the trail's bucket stays destroyable."
+  }
+}
+
+run "audit_trail_logs_are_locked_with_audit_object_lock" {
+  command = plan
+
+  variables {
+    protect_data      = true
+    audit_object_lock = true
+    audit_trail       = true
+  }
+
+  assert {
+    condition     = aws_s3_bucket_object_lock_configuration.audit_trail[0].rule[0].default_retention[0].mode == "GOVERNANCE" && aws_s3_bucket_object_lock_configuration.audit_trail[0].rule[0].default_retention[0].days == 365
+    error_message = "In production, every trail log file is locked for a year in governance mode, as the audit files are."
+  }
+
+  assert {
+    condition     = one([for r in aws_s3_bucket_lifecycle_configuration.audit_trail[0].rule : r.expiration[0].days]) >= 365
+    error_message = "The log files are kept at least as long as their retention."
+  }
+
+  assert {
+    condition     = !aws_s3_bucket.audit_trail[0].force_destroy
+    error_message = "With protect_data, destroy doesn't empty the trail's bucket."
+  }
+}
+
 run "an_empty_allowlist_is_refused" {
   command = plan
 
