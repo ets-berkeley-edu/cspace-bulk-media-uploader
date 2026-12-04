@@ -1,0 +1,9 @@
+# The tests: the BMU's own pins (requirements.txt) plus the simulator and the tools below. pin-requirements.sh
+# compiles this into requirements-dev.txt; Dependabot does the same.
+-c requirements.txt
+-r requirements.in
+-r requirements-sim.in
+pytest>=8
+moto[server,dynamodb,s3,kms]>=5
+# Reads deploy/terraform in tests/test_deploy.py.
+python-hcl2>=7

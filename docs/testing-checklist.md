@@ -2411,6 +2411,26 @@ without it.
   worker` show no `AccessDenied`. An `AccessDenied` there is an action the boundary leaves out: note the action and
   resource.
 
+## 48. Dependabot's pip pull requests from the .in files (not run yet: 5 minutes, the first Monday after this pull request is merged)
+
+Branch `chore/backend-requirements-in-files`. The backend's dependencies moved from `backend/pyproject.toml` (its
+`dependencies` list and `dev` extra) into `backend/requirements.in` and `backend/requirements-dev.in`, as in Serena.
+`pin-requirements.sh` now compiles every requirements file from `.in` files only. Dependabot's grouped pip PR #217
+had dropped nearly every pin from `requirements-dev.txt`, because it couldn't rerun a pip-compile that used
+`pyproject.toml`'s extra. Claude ran `pin-requirements.sh` after the move: every pin and hash stayed the same, and
+only the files' headers and "via" comments changed. Claude also ran the backend tests from the new files.
+
+1. On the first Monday after merging, open Dependabot's "python group" pull request for `/backend` (if there is
+   none, Dependabot found nothing to update: wait for the next Monday, or start it from Insights → Dependency graph →
+   Dependabot, the `backend/` pip entry, Check for updates).
+2. In its Files changed tab, check that it changes only `backend/requirements*.txt` (not `pyproject.toml` or an
+   `.in` file), and that `requirements-dev.txt` still lists pytest, moto and python-hcl2, each with `--hash` lines.
+   Expected: a few changed `==` versions and their hashes in each file; no file loses most of its lines.
+3. Check its CI: the `dependencies` job (which reruns `pin-requirements.sh` and fails if any file changes) and the
+   `backend` job pass.
+4. If a file loses its pins or `dependencies` fails, tell Claude: the fallback is to switch Dependabot off for
+   `/backend` pip and run `backend/pin-requirements.sh --upgrade` in a scheduled workflow.
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.

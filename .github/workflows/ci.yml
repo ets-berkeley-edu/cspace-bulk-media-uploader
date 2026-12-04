@@ -84,7 +84,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version-file: .python-version }
       - run: pip install --require-hashes -r requirements-tools.txt
-      - name: The requirements files match pyproject.toml, requirements-sim.in and requirements-tools.in
+      - name: The requirements files match the .in files
         run: |
           ./pin-requirements.sh
           git diff --exit-code -- . || {

@@ -327,9 +327,9 @@ cd frontend && npm ci && npm run lint && npm test && npm run typecheck && npm ru
 ```
 
 The backend installs exact versions, checked against their hashes, from `backend/requirements*.txt`; the frontend's
-are in `frontend/package-lock.json`. The requirements files are generated from `backend/pyproject.toml` by
-`backend/pin-requirements.sh` and never edited by hand: to add or upgrade a Python package, change `pyproject.toml`
-(or pass `--upgrade-package <name>`), run the script with Python 3.11 and commit the result:
+are in `frontend/package-lock.json`. The requirements files are generated from the `.in` files beside them
+(`backend/requirements.in` for the app, `requirements-dev.in` for the tests) by `backend/pin-requirements.sh` and never
+edited by hand: to add or upgrade a Python package, change the `.in` file (or pass `--upgrade-package <name>`), run the script with Python 3.11 and commit the result:
 
 ```sh
 python3.11 -m venv /tmp/bmu-tools && . /tmp/bmu-tools/bin/activate
