@@ -415,7 +415,7 @@ def test_the_deployer_policy_names_no_account_or_network_and_limits_writes_to_th
         for r in resources:
             # A named resource is the environment's own; the other forms are limited by tag or are generated IDs
             # (README.md), and the state bucket is shared, each environment writing only its own key (below).
-            assert r == "*" or "bmu-@ENV@" in r or ":log-group:/bmu/@ENV@/" in r or r in ("arn:aws:s3:::bmu-tfstate-*", "arn:aws:s3:::bmu-tfstate-*/bmu/@ENV@/*") or r.endswith((
+            assert r == "*" or "bmu-@ENV@" in r or ":log-group:/bmu/@ENV@/" in r or re.search(r":log-group:/pipeline/bmu-ucb-@ENV@(:\*)?$", r) or r in ("arn:aws:s3:::bmu-tfstate-*", "arn:aws:s3:::bmu-tfstate-*/bmu/@ENV@/*") or r.endswith((
                 ":vpc/*", ":route-table/*", ":security-group/*", ":security-group-rule/*", ":vpc-endpoint/*",
                 ":certificate/*", "/managedruleset/*/*", ":key/*")), (st["Sid"], r)
     assert "cloudfront" not in text  # no CloudFront in UC Berkeley's account (BQ6): the load balancer is the front door
@@ -424,6 +424,18 @@ def test_the_deployer_policy_names_no_account_or_network_and_limits_writes_to_th
     for st in policy["Statement"][1:]:
         assert not any(a.startswith(("route53:", "servicediscovery:")) for a in st["Action"]), st["Sid"]
     assert _local("versions.tf", "name") == "bmu-${var.env_name}"  # every name the policy allows starts bmu-<env>
+
+
+def test_the_deployer_reads_only_its_pipelines_build_logs():
+    # PipelineLogsRead (as Serena's): the deployer reads the plan a reviewer approves, in the log group of its UC Berkeley
+    # environment's pipeline, ucb-<BMU_ENV_NAME>, and can't write to it or delete it (it isn't under /bmu/<env>/).
+    policy = json.loads((DEPLOY / "iam" / "bmu-deployer-policy.json").read_text())
+    st = next(s for s in policy["Statement"] if s["Sid"] == "PipelineLogsRead")
+    assert st["Action"] == ["logs:FilterLogEvents", "logs:GetLogEvents"]
+    assert _resources(st) == ["arn:aws:logs:*:*:log-group:/pipeline/bmu-ucb-@ENV@", "arn:aws:logs:*:*:log-group:/pipeline/bmu-ucb-@ENV@:*"]
+    assert 'name              = "/pipeline/bmu-${var.environment}"' in (DEPLOY / "terraform" / "pipeline" / "build.tf").read_text()
+    for name, env in (("ucb-qa", "qa"), ("ucb-prod", "prod")):  # the pipeline's environment is ucb-<BMU_ENV_NAME>
+        assert re.search(rf"^BMU_ENV_NAME={env}\b", (DEPLOY / "environments" / f"{name}.conf").read_text(), re.M), name
 
 
 def _resources(st):
@@ -444,7 +456,7 @@ def test_each_environments_policy_reaches_only_its_own_names_tags_and_state():
             for r in _resources(st):
                 name = r.split(":", 5)[-1]
                 if "bmu" in name and r != "arn:aws:s3:::bmu-tfstate-*":
-                    assert re.search(rf"(^|[/:])(bmu-{env}([-/:]|$)|bmu/{env}/|aws-waf-logs-bmu-{env}(:|$)|bmu-tfstate-\*/bmu/{env}/)", name), (env, st["Sid"], r)
+                    assert re.search(rf"(^|[/:])(bmu-{env}([-/:]|$)|bmu/{env}/|aws-waf-logs-bmu-{env}(:|$)|/pipeline/bmu-ucb-{env}(:|$)|bmu-tfstate-\*/bmu/{env}/)", name), (env, st["Sid"], r)
             for op in st.get("Condition", {}).values():
                 for key in [k for k in op if k.endswith("Tag/project")]:
                     assert op[key.replace("project", "environment")] == env, (env, st["Sid"])

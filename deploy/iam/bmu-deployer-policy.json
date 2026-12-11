@@ -426,6 +426,18 @@
       "Resource": "*"
     },
     {
+      "Sid": "PipelineLogsRead",
+      "Effect": "Allow",
+      "Action": [
+        "logs:FilterLogEvents",
+        "logs:GetLogEvents"
+      ],
+      "Resource": [
+        "arn:aws:logs:*:*:log-group:/pipeline/bmu-ucb-@ENV@",
+        "arn:aws:logs:*:*:log-group:/pipeline/bmu-ucb-@ENV@:*"
+      ]
+    },
+    {
       "Sid": "Logs",
       "Effect": "Allow",
       "Action": [
