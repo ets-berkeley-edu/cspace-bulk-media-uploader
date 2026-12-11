@@ -183,6 +183,12 @@ variable "audit_object_lock" {
   }
 }
 
+variable "audit_trail" {
+  description = "true makes the BMU's own CloudTrail trail of every write to the audit table and to audit/ in the staging bucket (data events only), in a bucket of its own that the task roles can't reach (trail.tf; design: Retention and audit, Tamper resistance). With audit_object_lock, its log files are locked for a year too. The deployer needs the AuditTrail statements of the deployer policy."
+  type        = bool
+  default     = false
+}
+
 variable "simulated_cspace" {
   description = "true runs the simulated CollectionSpace (the fakecspace package) in the environment, and the BMU uses it (fakecspace.tf). For trying the BMU without a CollectionSpace account; never for data that matters."
   type        = bool

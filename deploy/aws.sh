@@ -100,7 +100,7 @@ load_env() {
   URL_FILE="$ENV_DIR/$ENV.url"
   [ -f "$CONF" ] || die "No settings for environment '$ENV' ($CONF). Environments: $(ls "$ENV_DIR" | sed -n 's/\.conf$//p' | grep -v '\.local$' | tr '\n' ' ')"
   ACCOUNT_ID="" ALLOWED_CIDRS="" SIMULATED_CSPACE="" ENV_LABEL="" CSPACE_TENANTS="" TENANT="" CSPACE_URL=""
-  WAF_ENABLED="" ORIGIN_DOMAIN="" ORIGIN_CERTIFICATE_ARN="" FRONT_DOOR="" DOMAIN_NAME="" PROTECT_DATA="" ALWAYS_RUN_TIME="" AUDIT_OBJECT_LOCK=""
+  WAF_ENABLED="" ORIGIN_DOMAIN="" ORIGIN_CERTIFICATE_ARN="" FRONT_DOOR="" DOMAIN_NAME="" PROTECT_DATA="" ALWAYS_RUN_TIME="" AUDIT_OBJECT_LOCK="" AUDIT_TRAIL=""
   REQUIRE_CLEAN="" WAF_MANAGED_RULES="" SETTINGS="" ALLOW_SELF_REVIEW="" REAL_DATA_ACCOUNT="" RUNNING="" PREPRODUCTION="" ROLE_BOUNDARY=""
   VPC_ID="" APP_SUBNET_IDS="" LB_SUBNET_IDS="" CREATE_GATEWAY_ENDPOINTS="" REHEARSAL="" ADMIN_PROFILE="" SETTINGS_PROFILE=""
   CERTIFICATE_ARN=""   # a setting (D310 in Serena): Operations' certificate; empty: load_certificate reads ../registry's
@@ -151,6 +151,8 @@ load_env() {
   case "${AUDIT_OBJECT_LOCK:=false}" in true|false) ;; *) die "AUDIT_OBJECT_LOCK must be true or false ($CONF, $LOCAL)." ;; esac
   [ "$AUDIT_OBJECT_LOCK" = false ] || [ "${PROTECT_DATA:-false}" = true ] ||
     die "AUDIT_OBJECT_LOCK=true needs PROTECT_DATA=true ($CONF, $LOCAL): a bucket holding locked audit files can't be emptied by destroy."
+  # The BMU's own CloudTrail trail of writes to the audit table and files (deploy/terraform/app/trail.tf).
+  case "${AUDIT_TRAIL:=false}" in true|false) ;; *) die "AUDIT_TRAIL must be true or false ($CONF, $LOCAL)." ;; esac
   if [ "$SIMULATED_CSPACE" = true ]; then
     [ "${PROTECT_DATA:-false}" != true ] ||
       die "SIMULATED_CSPACE=true can't be used with PROTECT_DATA=true: the simulator's data is lost on every restart, and its accounts' passwords are public."
@@ -302,7 +304,7 @@ save_local() {  # save_local KEY VALUE: set one setting in the environment's .lo
 # settings are still one parameter each (before the document) is read as before; settings migrate moves it.
 SSM_SETTINGS="ACCOUNT_ID ALLOWED_CIDRS SIMULATED_CSPACE ENV_LABEL CSPACE_TENANTS TENANT CSPACE_URL WAF_ENABLED
   ORIGIN_DOMAIN ORIGIN_CERTIFICATE_ARN FRONT_DOOR DOMAIN_NAME PROTECT_DATA ALWAYS_RUN_TIME WAF_MANAGED_RULES VPC_ID
-  APP_SUBNET_IDS LB_SUBNET_IDS CREATE_GATEWAY_ENDPOINTS REHEARSAL AUDIT_OBJECT_LOCK CERTIFICATE_ARN"
+  APP_SUBNET_IDS LB_SUBNET_IDS CREATE_GATEWAY_ENDPOINTS REHEARSAL AUDIT_OBJECT_LOCK AUDIT_TRAIL CERTIFICATE_ARN"
 # Always from the files: what says how to reach the account, SETTINGS itself, and REQUIRE_CLEAN, a rule about the
 # checkout a deploy is run from, which belongs with the committed code.
 FILE_SETTINGS="AWS_PROFILE AWS_REGION BMU_ENV_NAME ADMIN_PROFILE SETTINGS_PROFILE SETTINGS REQUIRE_CLEAN ALLOW_SELF_REVIEW PREPRODUCTION
@@ -667,7 +669,7 @@ settings_set() {  # settings_set SETTING VALUE
   is_ssm_setting "$key" || die "$key isn't a setting ./bmu aws keeps in SSM. Those are: $(echo $SSM_SETTINGS)"
   [ "$key" != ACCOUNT_ID ] || die "ACCOUNT_ID is the account the settings are in ($ACCOUNT_ID): it can't be set."
   case "$key:$value" in
-    SIMULATED_CSPACE:*|PROTECT_DATA:*|ALWAYS_RUN_TIME:*|WAF_ENABLED:*|CREATE_GATEWAY_ENDPOINTS:*|REHEARSAL:*|AUDIT_OBJECT_LOCK:*)
+    SIMULATED_CSPACE:*|PROTECT_DATA:*|ALWAYS_RUN_TIME:*|WAF_ENABLED:*|CREATE_GATEWAY_ENDPOINTS:*|REHEARSAL:*|AUDIT_OBJECT_LOCK:*|AUDIT_TRAIL:*)
       case "$value" in true|false|"") ;; *) die "$key must be true or false." ;; esac ;;
     FRONT_DOOR:*) case "$value" in cloudfront|alb|"") ;; *) die "FRONT_DOOR must be cloudfront or alb." ;; esac ;;
     WAF_MANAGED_RULES:*) case "$value" in count|block|"") ;; *) die "WAF_MANAGED_RULES must be count or block." ;; esac ;;
@@ -936,7 +938,7 @@ app_vars() {  # app_vars IMAGE RUNNING [SIMULATOR-IMAGE]
     -var "account_id=$ACCOUNT_ID" -var "region=$AWS_REGION" -var "env_name=$BMU_ENV_NAME" -var "image_uri=$1" -var "running=$2"
     -var "allowed_cidrs=$(cidr_list)" -var "tenants=$(tenants_var)"
     -var "env_label=$ENV_LABEL" -var "always_run_time=$ALWAYS_RUN_TIME" -var "protect_data=${PROTECT_DATA:-false}"
-    -var "audit_object_lock=$AUDIT_OBJECT_LOCK" -var "role_boundary=$ROLE_BOUNDARY"
+    -var "audit_object_lock=$AUDIT_OBJECT_LOCK" -var "audit_trail=$AUDIT_TRAIL" -var "role_boundary=$ROLE_BOUNDARY"
     -var "simulated_cspace=$SIMULATED_CSPACE" -var "fakecspace_image_uri=${3:-}"
     -var "waf_enabled=$WAF_ENABLED" -var "origin_domain=$ORIGIN_DOMAIN" -var "origin_certificate_arn=$ORIGIN_CERTIFICATE_ARN"
     -var "vpc_id=$VPC_ID" -var "app_subnet_ids=$(cidr_list "$APP_SUBNET_IDS")" -var "lb_subnet_ids=$(cidr_list "$LB_SUBNET_IDS")"

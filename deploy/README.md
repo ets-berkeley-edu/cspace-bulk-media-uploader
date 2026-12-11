@@ -243,6 +243,7 @@ ALWAYS_RUN_TIME=true   # optional: queued jobs start at once instead of at PAHMA
 | KMS | A session key, a job key, and a staging key per museum (`alias/bmu-<env>-staging-<museum>`). Rotation is on. See the key policies below. |
 | IAM | Separate roles for the web app and the worker, each with only what its code uses. The web app can save and delete a job's sign-in but not read it; the worker can read and delete it. Only the web app adds staged files; both can read and delete them (the web app makes the TIFF thumbnails). Both can add audit entries and audit files (with a retention, `s3:PutObjectRetention`, where `AUDIT_OBJECT_LOCK` is on), and neither can read, change or delete them, or bypass a retention. The worker role has no access to the session key and can only decrypt with the job key. |
 | CloudWatch Logs | `/bmu/<env>/web` and `/bmu/<env>/worker` (and `/bmu/<env>/fakecspace`), kept 30 days. |
+| CloudTrail | Only with `AUDIT_TRAIL=true` (`trail.tf`): the trail `bmu-<env>-audit`, which records every write to the audit table and to `audit/` in the staging bucket (data events only, one region, log file validation on), and its bucket `bmu-<env>-audit-trail-<account>-<region>` (SSE-S3, versioning, all public access blocked, TLS only, logs kept two years). The bucket's policy lets only this trail write to it and denies the web and worker roles everything; with `AUDIT_OBJECT_LOCK`, every log file is locked for a year. Management events are in Control Tower's organisation trail. |
 | Simulated CollectionSpace | Only with `SIMULATED_CSPACE=true` (`fakecspace.tf`): the `fakecspace` service, a private DNS namespace `bmu-<env>.internal`, its own security group (port 8180, from the web app's and the worker's groups only) and log group. No task role: it calls no AWS service. |
 
 **The two services**
@@ -302,6 +303,14 @@ costs.
   `s3:BypassGovernanceRetention` to delete the audit files' versions (each with the bypass header) until a year after
   the last audit write, or waiting out that year; `destroy` can't empty the bucket before then, even with
   `PROTECT_DATA=false`. Never set it for `ucb-qa` or a personal environment.
+- **`AUDIT_TRAIL=true`**: the BMU's own CloudTrail trail of every write to the audit table and to `audit/` in the
+  staging bucket (`trail.tf`; design: Retention and audit, Tamper resistance), so that a change made outside the app
+  shows who made it. Control Tower's organisation trail records management events only, not these writes. The
+  deployer needs the deployer policy's `AuditTrailList` and `AuditTrail` statements (December 2026): Operations
+  re-attaches parts 2 and 3, and an administrator applies the environment's pipeline root again, before the first
+  such deploy. It can be turned on in `ucb-qa` to try it (its bucket is emptied by `destroy` there; testing checklist
+  section 49); with `AUDIT_OBJECT_LOCK` too (production), the trail's log files are locked for a year and its bucket
+  can't be emptied before then. Data events are charged per event; the audit writes are few.
 - **`CERTIFICATE_ARN`** (with `FRONT_DOOR=alb`; as Serena's D310): a certificate Operations already has in ACM, such as
   their wildcard for the campus domain, which the load balancer takes in place of the BMU's own. The registry then
   requests none, so there's no validation record to add. The deploy (or the pipeline's plan) goes on only if the
@@ -670,10 +679,10 @@ still try to read it (and fail with a 403 when you aren't signed in):
   `terraform -chdir=deploy/terraform/app output -raw alb_dns_name` after `./bmu aws init`), set `ORIGIN_DOMAIN` and `ORIGIN_CERTIFICATE_ARN` in the
   settings, and deploy. The load balancer then listens on 443 only and CloudFront checks the certificate. The hop
   from the load balancer to the web app stays HTTP inside the VPC.
-- **Object Lock only in production, and no CloudTrail data events yet for the audit files.** The roles can't delete
-  them, and their versions are kept for a year, but without `AUDIT_OBJECT_LOCK` an administrator still can: it is
-  for production only, since it would stop `./bmu aws destroy` from emptying a test environment's bucket. CloudTrail
-  data events for audit writes wait on a decision with Operations (design: Open questions).
+- **Object Lock only in production.** The roles can't delete the audit files, and their versions are kept for a
+  year, but without `AUDIT_OBJECT_LOCK` an administrator still can: it is for production only, since it would stop
+  `./bmu aws destroy` from emptying a test environment's bucket. Without `AUDIT_TRAIL`, no record is kept of who
+  wrote to the audit table or files.
 - **No compression with `alb`.** CloudFront compressed answers; the load balancer doesn't, and the app doesn't
   either, so the built app's files arrive uncompressed (larger, not slower to matter on campus).
 - **60-second requests** (`cloudfront`). CloudFront waits at most 60 seconds for an answer (more needs a quota increase). A

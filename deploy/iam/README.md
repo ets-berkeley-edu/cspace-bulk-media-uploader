@@ -118,6 +118,10 @@ From Serena's stage 2 deployer policy (`ets-berkeley-edu/cspace-media-server`, `
   (`../README.md`, Settings in SSM Parameter Store). The deployer only reads them (`ssm:GetParameters`); the
   account's administrator writes them with `./bmu aws settings push` and `set`. Adding it changed parts 1 and 3; part 2 is
   unchanged.
+- **Added December 2026, the audit trail** (`AuditTrailList`, `AuditTrail`): with `AUDIT_TRAIL=true`, Terraform makes
+  the trail `bmu-<env>-audit` (`../terraform/app/trail.tf`). `cloudtrail:DescribeTrails` takes no resource, so it has
+  a statement of its own on `*`; the writes are limited to that one trail. Its bucket is a `bmu-<env>-*` bucket, which
+  `Buckets` already covers. Adding them changed parts 2 and 3; part 1 is unchanged.
 
 - **Split by environment, 30 November 2026 (PA2):** the policy became a template, filled in for each environment, so
   that QA's roles can't change production's resources, settings, Terraform state, secrets or keys, nor production's
