@@ -2431,7 +2431,7 @@ only the files' headers and "via" comments changed. Claude also ran the backend 
 4. If a file loses its pins or `dependencies` fails, tell Claude: the fallback is to switch Dependabot off for
    `/backend` pip and run `backend/pin-requirements.sh --upgrade` in a scheduled workflow.
 
-## 49. The audit trail, on ucb-qa (not run yet: about 45 minutes, once Operations has agreed to the BMU's own trail and re-attached parts 2 and 3)
+## 49. The audit trail, on ucb-qa (step 1 done 15 December 2026; the rest not run yet: about 40 minutes, once Operations has re-attached parts 2 and 3)
 
 Branch `feature/audit-trail` (design: Retention and audit, Tamper resistance). With `AUDIT_TRAIL=true`, Terraform
 makes the BMU's own CloudTrail trail, `bmu-<env>-audit`. It records every write to the audit table and to `audit/`
@@ -2458,9 +2458,12 @@ Every command below runs from your clone, signed in with `aws sso login --sso-se
 cd <your clone>
 ```
 
-- [ ] **1. Nothing changes until it's turned on.** In the plan of the next `ucb-qa` deploy with this branch merged
+- [x] **1. Nothing changes until it's turned on.** In the plan of the next `ucb-qa` deploy with this branch merged
   (the Deploy workflow's plan job, or `./bmu aws plan --env ucb-qa`), look for `cloudtrail` and `audit_trail`.
-  Expected: none of either, apart from the new output `audit_trail_bucket = ""`.
+  Expected: none of either, apart from the new output `audit_trail_bucket = ""`. (Passed, 15 December 2026: the
+  Deploy workflow's run at `main`'s commit a276d21, with PRs 228 and 235. Its plan was 2 to add, 2 to change and
+  2 to destroy, only the new image's task definitions and the services using them, with no `cloudtrail` and only the
+  new output; the apply finished with no `AccessDenied`.)
 - [ ] **2. Turn it on.** Set the setting in SSM's settings document:
 
   ```bash
