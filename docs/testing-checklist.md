@@ -2431,7 +2431,7 @@ only the files' headers and "via" comments changed. Claude also ran the backend 
 4. If a file loses its pins or `dependencies` fails, tell Claude: the fallback is to switch Dependabot off for
    `/backend` pip and run `backend/pin-requirements.sh --upgrade` in a scheduled workflow.
 
-## 49. The audit trail, on ucb-qa (step 1 done 15 December 2026; the rest not run yet: about 40 minutes, once Operations has re-attached parts 2 and 3)
+## 49. The audit trail, on ucb-qa (steps 1 to 5 passed, 15 and 16 December 2026; optional step 6 not run)
 
 Branch `feature/audit-trail` (design: Retention and audit, Tamper resistance). With `AUDIT_TRAIL=true`, Terraform
 makes the BMU's own CloudTrail trail, `bmu-<env>-audit`. It records every write to the audit table and to `audit/`
@@ -2464,14 +2464,14 @@ cd <your clone>
   Deploy workflow's run at `main`'s commit a276d21, with PRs 228 and 235. Its plan was 2 to add, 2 to change and
   2 to destroy, only the new image's task definitions and the services using them, with no `cloudtrail` and only the
   new output; the apply finished with no `AccessDenied`.)
-- [ ] **2. Turn it on.** Set the setting in SSM's settings document:
+- [x] **2. Turn it on.** Set the setting in SSM's settings document:
 
   ```bash
   ./bmu aws settings set --env ucb-qa AUDIT_TRAIL true
   ```
 
   Then run the Deploy workflow for `ucb-qa`. Expected, in its plan: 8 to add for the trail, and nothing replaced or
-  destroyed:
+  destroyed but the task definitions (so, with a new image, `10 to add, 2 to change, 2 to destroy` in all):
   - `aws_s3_bucket.audit_trail[0]` and its `ownership_controls`, `public_access_block`,
     `server_side_encryption_configuration`, `versioning`, `lifecycle_configuration` and `policy`;
   - `aws_cloudtrail.audit[0]`, with two `advanced_event_selector` blocks and no `event_selector`.
@@ -2479,7 +2479,10 @@ cd <your clone>
   There should be no `aws_s3_bucket_object_lock_configuration.audit_trail` (that comes only with
   `AUDIT_OBJECT_LOCK`). The task definitions change as on every deploy (the new image). Approve the apply. Expected:
   it finishes with no `AccessDenied`. If one appears, note the action and stop: Operations' parts are out of date.
-- [ ] **3. The trail is logging what it should.** Check the trail and its selectors:
+  (Passed, 16 December 2026: the Deploy workflow's run 49893112947 at commit 10a03f4. Its plan was 10 to add, 2 to
+  change and 2 to destroy: the 8 above, with both `advanced_event_selector` blocks, and the new image's two task
+  definitions with the services using them. The apply finished with the same counts and no `AccessDenied`.)
+- [x] **3. The trail is logging what it should.** Check the trail and its selectors:
 
   ```bash
   aws cloudtrail get-trail-status --profile bmu-qa-deploy --name bmu-qa-audit --query '{IsLogging:IsLogging,LatestDeliveryError:LatestDeliveryError}'
@@ -2490,11 +2493,12 @@ cd <your clone>
   ```
 
   Expected: `"IsLogging": true` and no `LatestDeliveryError`, then the two names `Writes to the audit files` and
-  `Writes to the audit table`.
-- [ ] **4. Make some audit entries.** Sign in to the app as a staff member. Make a draft with one synthetic file,
+  `Writes to the audit table`. (Passed, 16 December 2026, a few minutes after the deploy.)
+- [x] **4. Make some audit entries.** Sign in to the app as a staff member. Make a draft with one synthetic file,
   **Submit** it, choose **Edit** on it in the Job queue (it goes back to Drafts), then **Delete** it. Each of these
-  three writes an audit entry, and nothing is created in PAHMA QA (the job never runs). Note the time.
-- [ ] **5. The trail recorded them.** CloudTrail delivers its log files within about 15 minutes, so wait that long.
+  three writes an audit entry, and nothing is created in PAHMA QA (the job never runs). Note the time. (Done,
+  16 December 2026: submitted at 20:25:55 UTC, edited at 20:26:16, deleted at 20:26:36; the job never ran.)
+- [x] **5. The trail recorded them.** CloudTrail delivers its log files within about 15 minutes, so wait that long.
   Then find the trail's bucket and list the writes it recorded:
 
   ```bash
@@ -2502,13 +2506,22 @@ cd <your clone>
   ```
 
   ```bash
-  for key in $(aws s3api list-objects-v2 --profile bmu-qa-deploy --bucket "$b" --prefix AWSLogs/ --query 'Contents[?contains(Key, `/CloudTrail/`)].Key' --output text); do aws s3 cp "s3://$b/$key" - --profile bmu-qa-deploy | gunzip; done | jq -r '.Records[] | [.eventTime, .eventName, (.userIdentity.sessionContext.sessionIssuer.userName // .userIdentity.type), (.requestParameters.tableName // .requestParameters.key // "")] | @tsv'
+  for key in $(aws s3api list-objects-v2 --profile bmu-qa-deploy --bucket "$b" --prefix AWSLogs/ --query 'Contents[?contains(Key, `/CloudTrail/`) && ends_with(Key, `.json.gz`)].Key' --output text); do aws s3 cp "s3://$b/$key" - --profile bmu-qa-deploy | gunzip; done | jq -r '.Records[] | [.eventTime, .eventName, (.userIdentity.sessionContext.sessionIssuer.userName // .userIdentity.type), (.requestParameters.tableName // .requestParameters.key // ([.resources[]?.ARN | split("/") | last] | join(",")))] | @tsv'
   ```
 
-  Expected: a `PutItem` on `bmu-qa-audit` by `bmu-qa-web` for each of step 4's three actions, at about the time you
-  noted, and nothing from any other table or from `staging/`. (Audit files, under `audit/`, are written only for
-  large runs and deletions, so there may be none.) The output names roles and tables only; if you paste it anywhere,
-  check it has no account number.
+  Expected, all by `bmu-qa-web` and at about the times you noted: a `PutItem` on `bmu-qa-audit` for Submit, another
+  for Edit, and a `TransactWriteItems` for Delete, whose tables include `bmu-qa-audit`. Nothing only from another
+  table, and nothing from `staging/`. (Audit files, under `audit/`, are written only for large runs and deletions, so
+  there may be none.) The output names roles and tables only; if you paste it anywhere, check it has no account number.
+
+  Some audit entries are written in a transaction with the change they describe: a job's or a document's deletion
+  (`Storage.audit_once`, `delete_row_if_unchanged`) and a finished run (`finish_run`). So whoever searches the trail
+  for writes to the audit table must look for `TransactWriteItems` as well as `PutItem`.
+
+  (Passed, 16 December 2026: exactly three records, all by `bmu-qa-web`: `PutItem` on `bmu-qa-audit` at 20:25:55 and
+  20:26:15 UTC, and `TransactWriteItems` at 20:26:35. The command then printed no table for the transaction; it has
+  since been changed to take the table from the event's `resources`, tried only on made-up records, and to read only
+  the `.json.gz` log files.)
 - [ ] **6. Log file validation (optional).** Signed in with your RTL-Developer profile (the deployer has no
   `cloudtrail:ListPublicKeys`), check that no log file was changed or removed since step 2:
 
