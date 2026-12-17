@@ -2545,6 +2545,37 @@ cd <your clone>
   `./bmu aws settings set --env ucb-qa AUDIT_TRAIL false` and run the Deploy workflow: its plan destroys the trail
   and its bucket (8 to destroy; the bucket is emptied first, since `ucb-qa` doesn't protect its data).
 
+## 50. PAHMA's ETL sensitivity rules, the ucb-qa smoke test (passed 17 December 2026)
+
+The `ucb-qa` deploy of `main` at a62f6fc, which brings PR 243: PAHMA's sensitivity rules follow the public portal
+ETL's own tests, with the place hierarchy read through `placeauthorities` and `relations` (MON-93). These checks run in
+the app at `ucb-qa`, against PAHMA QA, with a synthetic JPEG (a colour gradient, not a collection image). Production's
+deploy waits until they pass.
+
+- [x] **1. The deploy.** The web app and the worker run image a62f6fc387a3, PAHMA's read-only account is set, the
+  audit trail logs, and `/api/health` answers 200. (Passed, 17 December 2026.)
+- [x] **2. A draft as staff.** Sign in with your own PAHMA QA account and make a draft with one synthetic JPEG for
+  each of two objects:
+  - the Arizona-site object from section 14 (2-68512). Expected: not protected, Public portal "Public", and no
+    "protected in case" warning;
+  - an object from a US site with a charm stone, burial or the like in its record (1-69768: a California object
+    whose object class is Charmstones). Expected: Protected, Public portal "Hidden: object sensitive", and the reason
+    names the US-site rule.
+
+  (Passed, 17 December 2026: both as expected. The Arizona document's one warning was that a Media record with ID
+  2-68512 already exists, which has nothing to do with sensitivity. 1-69768 matched through the record's text
+  (its object class), not its first object name.)
+- [x] **3. The same draft as an intern.** Open the draft to interns, then sign in as a PAHMA QA account with
+  BMU_Intern. Expected: the intern can edit the draft; the lookups go through the read-only account with no error;
+  the Arizona document is Public, and its existing-Media warning names no CSID; the US-site document is Protected
+  and hidden, with the reason "marked sensitive in CollectionSpace" (not the rule) and no thumbnail. (Passed,
+  17 December 2026.)
+- [x] **4. Submit, Edit and Delete, as staff.** Submit the draft before the queue's run time: it waits in the Job
+  queue for the next run. Edit it ("Edit anyway"): it goes back to Drafts with its documents, still protected, and
+  the Drafts list shows the 7-day expiry of a draft with protected files. Delete it: it is gone from Drafts, and the
+  confirmation says it created nothing in CollectionSpace. (Passed, 17 December 2026: submitted at 12:13 PM for the
+  7:00 PM run, moved back and deleted before it; the job then answers 404, and nothing was created in PAHMA QA.)
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.
