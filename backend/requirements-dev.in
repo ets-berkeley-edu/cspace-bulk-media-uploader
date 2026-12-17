@@ -4,6 +4,6 @@
 -r requirements.in
 -r requirements-sim.in
 pytest>=8
-moto[server,dynamodb,s3,kms]>=5
+moto[server,dynamodb,s3,kms]>=5.2.7
 # Reads deploy/terraform in tests/test_deploy.py.
 python-hcl2>=7
