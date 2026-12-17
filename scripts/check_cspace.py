@@ -157,7 +157,8 @@ def main():
     if perms:
         print("     summary:", perms.summary)
         print("     resources:", {k: "".join(sorted(v)) for k, v in sorted(perms.resources.items()) if k in (
-            "media", "relations", "collectionobjects", "groups", "personauthorities", "orgauthorities")})
+            "media", "relations", "collectionobjects", "groups", "personauthorities", "orgauthorities",
+            "placeauthorities")})
     found = step(f"find object {a.object}", lambda: c.find_objects(a.object))
     if a.show_object and found:
         xml = c.get_object(found[0])
@@ -165,7 +166,10 @@ def main():
         for el in SafeET.fromstring(xml).iter():
             if len(el) == 0 and (el.text or "").strip():
                 print(f"       {el.tag.rsplit('}', 1)[-1]}: {el.text.strip()[:80]}")
-        step("sensitivity by the tenant's rules", lambda: evaluate_sensitivity(t.sensitivity, xml))
+        for place in [el.text.strip() for el in SafeET.fromstring(xml).iter()
+                      if el.tag.rsplit("}", 1)[-1] == "pahmaFieldCollectionPlace" and (el.text or "").strip()][:1]:
+            step("first field collection place and its broader places", lambda: c.broader_places(place))
+        step("sensitivity by the tenant's rules", lambda: evaluate_sensitivity(t.sensitivity, xml, c.broader_places))
     step(f"find media id {a.object}", lambda: c.find_media(a.object))
     for kind, cfg in t.authorities.items():
         step(f"search {kind} '{a.term}'", lambda: [x["displayName"] for x in c.search_terms(cfg["service"], cfg["vocabulary"], a.term)][:5])

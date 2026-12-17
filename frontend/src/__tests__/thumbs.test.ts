@@ -24,7 +24,7 @@ describe('thumbnails (design: User interface, Thumbnails)', () => {
   })
 
   it('locks a protected file\'s preview for everyone but its uploader, until CollectionSpace has it', () => {
-    const p = {reason: 'NAGPRA status on the object', hides: false}
+    const p = {reason: 'object from a US site with burial, charm stone, human remains or funerary objects in its record', hides: false}
     const w = mount(DocumentThumbnail, {props: {jobId: 'j', row: row({protected: p})}})
     expect(w.find('.thumb.locked').exists()).toBe(true)
     expect(w.find('img').exists()).toBe(false)

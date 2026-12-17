@@ -152,7 +152,9 @@ AWS Secrets Manager.
 
 **In CollectionSpace (the museum's administrator)**
 1. Create the role **BMU_Reader** with read permission, and nothing else, on: Objects, Media, the Person and
-   Organization authorities, vocabularies and the date parser.
+   Organization authorities, vocabularies and the date parser. At PAHMA also on relations and the Place authority:
+   its sensitivity rules walk an object's place hierarchy. Without them, an intern's document linked to an object
+   with a field collection place may be protected only in case, with a warning.
 2. Create one account for the BMU, for example `bmu-reader@<museum>`, with only that role. Give it a long random
    password from a password manager. Nobody signs in with it by hand.
 3. Check both: `scripts/check_cspace_roles.py --tenant <museum>`, signed in as an account that can read roles and

@@ -240,8 +240,8 @@ Branch `feature/reader-account`. Restart first: `./bmu down sim`, then `./bmu up
 
 - [ ] *Automated:* `test_an_interns_draft`. As `intern`, create a job and add a file named `15-1234_1.jpg`. Expect no "can't read Object records" or "can't read Media records" message. Still expected until part 4: "can't update Media" or "can't create relations".
 - [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `20-0777_1.jpg`. Expect "No object 20-0777 in CollectionSpace": a real finding, made for the intern.
-- [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `12-2001_1.jpg`. Expect a protected file whose reason reads "marked sensitive in CollectionSpace", with no mention of Human Remains or "culturally", and no thumbnail.
-- [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `12-2003_1.jpg`. Expect the warning "Object 12-2003 has a note about access in CollectionSpace", without the kind of restriction.
+- [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `12-2001_1.jpg`. Expect a protected file whose reason reads "marked sensitive in CollectionSpace", with no mention of "culturally", and no thumbnail.
+- [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `12-2004_1.jpg` (an object from a US site whose usage is burial). Expect the same reason, with no mention of the site or burial: the read-only account reads the place hierarchy too.
 - [ ] *Automated:* `test_staff_see_the_full_reasons`. Sign in as `admin` and preview the same draft: the full reasons are there.
 - [ ] *Automated:* `test_an_interns_lookups`. As `intern`: the Creator field's search finds terms, the Language list fills, and a date such as `1920s` gets its preview.
 - [ ] `./bmu logs sim web` shows lines like "reader: intern made 3 lookups (checking job …)".
@@ -498,6 +498,7 @@ Branch `fix/review-infra-2026-10-30`. Claude ran `terraform fmt`, `validate` and
 Branch `docs/review-design-2026-10-30`. Claude ran the backend suite with `tests/test_review_fixes_design.py`. Section 7 of the review is mostly wording in `docs/design.md`; these are the checks for the code that came with it.
 
 - [ ] Chunked uploads through the hosted CollectionSpace (review 7.14). With the QA sign-in in the shell as in section 11, `python scripts/check_cspace.py --tenant pahma --object <a test object number> --create`: "attach file (PUT media/{csid}/blob, chunked like the worker)" succeeds, and the Media record's blobCsid and Thumbnail are read back. If it fails where the earlier check passed, the worker's uploads fail on QA the same way: tell Claude.
+- [ ] PAHMA's rules follow its public portal ETL. With the QA sign-in in the shell as in section 11, `python scripts/check_cspace.py --tenant pahma --object <an object from a US site> --show-object`: "first field collection place and its broader places" lists the places root first, with United States, the same as the public portal's place hierarchy for that object; "sensitivity by the tenant's rules" names the US-site rule only if the object is a burial object, charm stone or the like. Run it again signed in as the read-only account (BMU_Reader): the places are listed too. If either fails with a refusal, the role can't read `placeauthorities` or `relations`: `scripts/check_cspace_roles.py --tenant pahma` then reports them missing for BMU_Reader (deploy/README.md says to add them). Until they're added, a document linked to a burial object or the like is protected in case, with a warning.
 - [ ] As `intern`, open the Drafts list where a staff-only draft has thumbnails: its expanded row and its preview show placeholders, not the images. Open the draft to interns: the images appear.
 - [ ] Optional: in a fix, retry a failed upload, then let the fix expire (or set its `draftExpiresAt` in the past and wait for the sweep): the restored document shows "Upload failed" with Retry.
 
@@ -573,7 +574,7 @@ of the stacks and the Demo tools. Rebuild first: `./bmu down sim`, then `./bmu u
 so not on the T-Mobile hotspot, which gives no IPv4).
 
 - [ ] **1. It starts seeded.** `./bmu logs sim fakecspace` shows Uvicorn on port 8180, and Demo tools' sample objects
-  list the 14 Objects (12-2001 to 12-2003 sensitive, 3-1004 deleted). `curl localhost:8180/_fake/state` shows one
+  list the 18 Objects (12-2001 to 12-2007 sensitive or nearly, 3-1004 deleted). `curl localhost:8180/_fake/state` shows one
   Media record, 15-1234.
 - [ ] **2. Sign in** as `admin` (staff), `intern` (intern) and `reader` (refused), with Sign in as and by typing.
 - [ ] **3. A job runs.** Submit a job with `15-1240_1.jpg` and `1-2345_a.jpg`: Completed, with the Media records,
@@ -598,7 +599,7 @@ of its own. Serena's side is its testing checklist section 53. Start with `docke
 - [ ] **1. It starts the simulator.** `./bmu up shared` says "Starting the shared simulator from ../cspace-fakecspace",
   then the BMU is up at http://localhost:5673 with the label "Local · simulator shared with Serena". `./bmu status`
   lists `shared`.
-- [ ] **2. Seeded.** Demo tools' sample objects list the 14 Objects. `./bmu up shared` again says the simulator is
+- [ ] **2. Seeded.** Demo tools' sample objects list the 18 Objects. `./bmu up shared` again says the simulator is
   already running, and the objects are still 14 (not 28).
 - [ ] **3. A job runs.** A job with `15-1240_1.jpg`: Completed, and `curl -s localhost:8680/_fake/media` lists its
   Media record with a Blob.
