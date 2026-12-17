@@ -247,6 +247,40 @@ def test_object_lock_is_turned_on_in_place_with_no_default_retention():
     assert _local("ecs.tf", "app_environment")["BMU_AUDIT_OBJECT_LOCK"] == "${tostring(var.audit_object_lock)}"
 
 
+def test_the_audit_trail_records_writes_to_the_audit_log_out_of_the_task_roles_reach():
+    """Design (Retention and audit, Tamper resistance): with audit_trail, the BMU's own CloudTrail trail records every
+    write (data events, no management events) to the audit table and to audit/ in the staging bucket, into a bucket
+    the web and worker roles can't reach. Its name is the one the deployer policy's AuditTrail statement allows."""
+    trail = _blocks("trail.tf", "resource", "aws_cloudtrail")["audit"]
+    assert trail["count"] == "${var.audit_trail ? 1 : 0}" and "event_selector" not in trail
+    assert trail["is_multi_region_trail"] is False and trail["include_global_service_events"] is False
+    assert trail["enable_log_file_validation"] is True
+    selectors = {s["name"]: {f["field"]: f for f in s["field_selector"]} for s in trail["advanced_event_selector"]}
+    assert set(selectors) == {"Writes to the audit files", "Writes to the audit table"}
+    for fields in selectors.values():
+        assert fields["eventCategory"]["equals"] == ["Data"] and fields["readOnly"]["equals"] == ["false"]
+    assert selectors["Writes to the audit files"]["resources.ARN"]["starts_with"] == ["${local.audit_files_prefix}"]
+    assert _local("trail.tf", "audit_files_prefix") == "arn:${local.partition}:s3:::${local.staging_bucket}/audit/"
+    assert selectors["Writes to the audit table"]["resources.ARN"]["equals"] == ["${local.audit_table_arn}"]
+    assert _local("trail.tf", "audit_table_arn").endswith(":table/${local.name}-audit")
+    assert "audit" in _local("dynamodb.tf", "tables")  # the table the selector names, bmu-<env>-audit
+
+    assert _local("trail.tf", "audit_trail_name") == "${local.name}-audit"
+    policy = json.loads((DEPLOY / "iam" / "bmu-deployer-policy.json").read_text())
+    allowed = next(s for s in policy["Statement"] if s["Sid"] == "AuditTrail")
+    assert allowed["Resource"] == ["arn:aws:cloudtrail:us-west-2:*:trail/bmu-@ENV@-audit"]
+    assert {"cloudtrail:CreateTrail", "cloudtrail:PutEventSelectors", "cloudtrail:StartLogging"} <= set(allowed["Action"])
+
+    assert "audit_trail" not in (DEPLOY / "terraform" / "app" / "iam.tf").read_text()  # no grant to either task role
+    bucket_policy = _blocks("trail.tf", "data", "aws_iam_policy_document")["audit_trail_bucket"]
+    deny = next(s for s in bucket_policy["statement"] if s.get("sid") == "NotTheTaskRoles")
+    assert deny["effect"] == "Deny" and deny["actions"] == ["s3:*"]
+    assert deny["principals"][0]["identifiers"] == ["${aws_iam_role.web.arn}", "${aws_iam_role.worker.arn}"]
+    writes = next(s for s in bucket_policy["statement"] if s.get("sid") == "CloudTrailWrite")
+    assert writes["principals"][0]["identifiers"] == ["cloudtrail.amazonaws.com"]
+    assert any(c["variable"] == "aws:SourceArn" and c["values"] == ["${local.audit_trail_arn}"] for c in writes["condition"])
+
+
 def test_the_reader_accounts_secret_is_created_empty_and_only_named_in_the_settings():
     """Design (Roles, The read-only service account): Terraform makes the secret but never its value, so the
     password is not in the code or in Terraform's state; the app is told only which secret to read."""
@@ -381,7 +415,7 @@ def test_the_deployer_policy_names_no_account_or_network_and_limits_writes_to_th
         for r in resources:
             # A named resource is the environment's own; the other forms are limited by tag or are generated IDs
             # (README.md), and the state bucket is shared, each environment writing only its own key (below).
-            assert r == "*" or "bmu-@ENV@" in r or ":log-group:/bmu/@ENV@/" in r or r in ("arn:aws:s3:::bmu-tfstate-*", "arn:aws:s3:::bmu-tfstate-*/bmu/@ENV@/*") or r.endswith((
+            assert r == "*" or "bmu-@ENV@" in r or ":log-group:/bmu/@ENV@/" in r or re.search(r":log-group:/pipeline/bmu-ucb-@ENV@(:\*)?$", r) or r in ("arn:aws:s3:::bmu-tfstate-*", "arn:aws:s3:::bmu-tfstate-*/bmu/@ENV@/*") or r.endswith((
                 ":vpc/*", ":route-table/*", ":security-group/*", ":security-group-rule/*", ":vpc-endpoint/*",
                 ":certificate/*", "/managedruleset/*/*", ":key/*")), (st["Sid"], r)
     assert "cloudfront" not in text  # no CloudFront in UC Berkeley's account (BQ6): the load balancer is the front door
@@ -390,6 +424,18 @@ def test_the_deployer_policy_names_no_account_or_network_and_limits_writes_to_th
     for st in policy["Statement"][1:]:
         assert not any(a.startswith(("route53:", "servicediscovery:")) for a in st["Action"]), st["Sid"]
     assert _local("versions.tf", "name") == "bmu-${var.env_name}"  # every name the policy allows starts bmu-<env>
+
+
+def test_the_deployer_reads_only_its_pipelines_build_logs():
+    # PipelineLogsRead (as Serena's): the deployer reads the plan a reviewer approves, in the log group of its UC Berkeley
+    # environment's pipeline, ucb-<BMU_ENV_NAME>, and can't write to it or delete it (it isn't under /bmu/<env>/).
+    policy = json.loads((DEPLOY / "iam" / "bmu-deployer-policy.json").read_text())
+    st = next(s for s in policy["Statement"] if s["Sid"] == "PipelineLogsRead")
+    assert st["Action"] == ["logs:FilterLogEvents", "logs:GetLogEvents"]
+    assert _resources(st) == ["arn:aws:logs:*:*:log-group:/pipeline/bmu-ucb-@ENV@", "arn:aws:logs:*:*:log-group:/pipeline/bmu-ucb-@ENV@:*"]
+    assert 'name              = "/pipeline/bmu-${var.environment}"' in (DEPLOY / "terraform" / "pipeline" / "build.tf").read_text()
+    for name, env in (("ucb-qa", "qa"), ("ucb-prod", "prod")):  # the pipeline's environment is ucb-<BMU_ENV_NAME>
+        assert re.search(rf"^BMU_ENV_NAME={env}\b", (DEPLOY / "environments" / f"{name}.conf").read_text(), re.M), name
 
 
 def _resources(st):
@@ -410,7 +456,7 @@ def test_each_environments_policy_reaches_only_its_own_names_tags_and_state():
             for r in _resources(st):
                 name = r.split(":", 5)[-1]
                 if "bmu" in name and r != "arn:aws:s3:::bmu-tfstate-*":
-                    assert re.search(rf"(^|[/:])(bmu-{env}([-/:]|$)|bmu/{env}/|aws-waf-logs-bmu-{env}(:|$)|bmu-tfstate-\*/bmu/{env}/)", name), (env, st["Sid"], r)
+                    assert re.search(rf"(^|[/:])(bmu-{env}([-/:]|$)|bmu/{env}/|aws-waf-logs-bmu-{env}(:|$)|/pipeline/bmu-ucb-{env}(:|$)|bmu-tfstate-\*/bmu/{env}/)", name), (env, st["Sid"], r)
             for op in st.get("Condition", {}).values():
                 for key in [k for k in op if k.endswith("Tag/project")]:
                     assert op[key.replace("project", "environment")] == env, (env, st["Sid"])

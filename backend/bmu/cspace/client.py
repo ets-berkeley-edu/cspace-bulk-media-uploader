@@ -5,6 +5,8 @@ Calls were checked against the Lyrasis PAHMA QA tenant with scripts/check_cspace
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 from typing import IO, Callable, Iterable
 from xml.etree.ElementTree import Element
@@ -215,6 +217,34 @@ class CSpaceClient:
         """An Object record's XML, all parts (for its sensitivity fields)."""
         return self._request("GET", f"collectionobjects/{csid}").content
 
+    def broader_places(self, ref_name: str, limit: int = 30) -> list[str]:
+        """A place and its broader places, root first: the place hierarchy PAHMA's public portal ETL reads
+        (objfcptree_ss). The term's collectionspace_core uri ends with its CSID; relations?sbj=<csid>&prd=hasBroader
+        lists its broader place, whose <object> has its csid and name; walk up until none is listed. Seen on PAHMA QA
+        (December 2026): the chain matched objfcptree_ss for the objects checked. A refName that isn't a term's
+        gives []; a term that's gone, its own name only. Where a place has several broader places, the first."""
+        m = _TERM_REF.match(ref_name)
+        if not m:
+            return []
+        try:
+            r = self._request("GET", f"{m['service']}/urn:cspace:name({m['vocab']})/items/urn:cspace:name({m['short']})")
+        except CSpaceError as e:
+            if e.status == 404:
+                return [display_name(ref_name)]
+            raise
+        csid = _text(SafeET.fromstring(r.content), "uri").rstrip("/").rsplit("/", 1)[-1]
+        chain, seen = [display_name(ref_name)], {csid}
+        while csid and len(chain) < limit:
+            rel = self._request("GET", "relations", params={"sbj": csid, "prd": "hasBroader", "wf_deleted": "false"})
+            item = next(iter(_items(SafeET.fromstring(rel.content))), None)
+            broader = next((c for c in item if _local(c.tag) == "object"), None) if item is not None else None
+            csid = _text(broader, "csid") if broader is not None else ""
+            if not csid or csid in seen:
+                break
+            seen.add(csid)
+            chain.append(_text(broader, "name") or display_name(_text(broader, "refName")))
+        return list(reversed(chain))
+
     def find_media(self, identification_number: str) -> list[str]:
         q = f'media_common:identificationNumber = "{_quote(identification_number)}"'
         r = self._request("GET", "media", params={"as": q, "wf_deleted": "false", "pgSz": "10"})
@@ -360,6 +390,9 @@ class CSpaceClient:
         Results are <relation-list-item> elements, not <list-item> (seen on QA)."""
         r = self._request("GET", "relations", params={"sbj": subject_csid, "obj": object_csid, "prd": predicate, "wf_deleted": "false"})
         return [csid for csid, _ in _list_items(r.content, "csid") if csid]
+
+
+_TERM_REF = re.compile(r"^urn:cspace:[^:]+:(?P<service>[a-z]+):name\((?P<vocab>[^)]+)\):item:name\((?P<short>[^)]+)\)'.*'$")
 
 
 def _quote(s: str) -> str:

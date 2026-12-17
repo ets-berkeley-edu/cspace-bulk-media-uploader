@@ -84,10 +84,10 @@ def test_a_protected_file_is_found_for_an_intern_but_not_why(services, add_uploa
     assert intern.get(f"/api/jobs/{job}").json()["rows"][0]["protected"]["reason"] == PROTECTED_REASON
     assert services.storage.get_row(job, 1).get("thumbKey") is None  # protected: no thumbnail is kept
     # what is stored is complete, and staff see it
-    assert "Human Remains" in services.storage.get_row(job, 1)["protected"]["reason"]
+    assert "culturally" in services.storage.get_row(job, 1)["protected"]["reason"]
     intern.post(f"/api/jobs/{job}/close")
     login()
-    assert "Human Remains" in api.get(f"/api/jobs/{job}").json()["rows"][0]["protected"]["reason"]
+    assert "culturally" in api.get(f"/api/jobs/{job}").json()["rows"][0]["protected"]["reason"]
 
 
 def test_minimal_cuts_rows_wherever_they_are_in_an_answer():

@@ -57,6 +57,11 @@ output "staging_bucket" {
   value = aws_s3_bucket.staging.id
 }
 
+output "audit_trail_bucket" {
+  description = "The audit trail's bucket (audit_trail); empty without it."
+  value       = var.audit_trail ? aws_s3_bucket.audit_trail[0].id : ""
+}
+
 output "web_log_group" {
   value = aws_cloudwatch_log_group.web.name
 }

@@ -8,7 +8,7 @@ from typing import Any, Callable
 from .cspace import CSpaceClient, CSpaceError
 from .cspace.client import display_name
 from .filetypes import SUPPORTED_EXTENSIONS, SUPPORTED_HINT
-from .sensitivity import evaluate as evaluate_sensitivity
+from .sensitivity import PlacesUnreadable, evaluate as evaluate_sensitivity, hides_document
 from .tenant import AUTHORITY_REF, LANGUAGE_REF, OBJECT_STEPS, PRESETTABLE, Tenant, parse_filename
 
 EDITABLE = {"handling", "obj", "idnum", "date", "restricted", "type", "language", "creator", "contributor",
@@ -416,6 +416,15 @@ def check_rows(tenant: Tenant, rows: list[dict], client: CSpaceClient, perms: di
         r.setdefault("lookups", {})["date"] = entry
         return entry
 
+    def places(ref_name: str) -> list[str]:
+        """A place's broader places (a sensitivity rule reads them), once per place in this call."""
+        if ("places", ref_name) not in batch:
+            try:
+                batch[("places", ref_name)] = client.broader_places(ref_name)
+            except CSpaceError as e:  # the rules then protect the document in case (sensitivity.PlacesUnreadable)
+                raise PlacesUnreadable(e.code) from e
+        return batch[("places", ref_name)]
+
     def sensitivity(r: dict, csid: str) -> dict | None:
         """The linked Object's sensitivity (design: Protected files), kept like a lookup; None if not known yet."""
         if not csid:
@@ -428,8 +437,10 @@ def check_rows(tenant: Tenant, rows: list[dict], client: CSpaceClient, perms: di
             incomplete.add(r["n"])
             return None
         if ("objectSensitivity", csid) not in batch:
-            batch[("objectSensitivity", csid)] = evaluate_sensitivity(tenant.sensitivity, client.get_object(csid))  # type: ignore[assignment]
-        entry = {"value": csid, **batch[("objectSensitivity", csid)], "at": int(now)}  # type: ignore[dict-item]
+            batch[("objectSensitivity", csid)] = evaluate_sensitivity(tenant.sensitivity, client.get_object(csid), places)  # type: ignore[assignment]
+        found: dict = batch[("objectSensitivity", csid)]  # type: ignore[assignment]
+        # an answer that couldn't read the object's places isn't kept: the next check asks again
+        entry = {"value": csid, **found, "at": 0 if found.get("placesUnread") else int(now)}
         r.setdefault("lookups", {})["objectSensitivity"] = entry
         return entry
 
@@ -600,6 +611,9 @@ def check_rows(tenant: Tenant, rows: list[dict], client: CSpaceClient, perms: di
                 out.append({"level": "warn", "text": f"Couldn't read object {r.get('obj')}'s sensitivity in CollectionSpace ({e.code})."})
             if sens is not None:
                 apply_sensitivity(tenant, r, sens, set_publish=set_publish)
+                if sens.get("placesUnread"):
+                    out.append({"level": "warn", "text": f"Couldn't read all of object {r.get('obj')}'s sensitivity in CollectionSpace "
+                                                         f"({sens['placesUnread'][0]}), so this document is protected in case. Check again later."})
         out += sensitivity_checks(tenant, r)
         idn = r.get("idnum") or ""
         if not idn:
@@ -825,7 +839,8 @@ def apply_sensitivity(tenant: Tenant, r: dict, sens: dict, set_publish: bool = T
     set or clear it. A protected file defaults to not published (Restricted), unless the user chose.
     set_publish=False leaves the publish setting alone (only a draft's rows change)."""
     was = r.get("protected")
-    r["protected"] = {"reason": "; ".join(sens["protect"]), "hides": bool(sens["hides"])} if sens["protect"] else None
+    hides = hides_document(tenant.sensitivity, sens, r.get("description") or "", r.get("file") or "", r.get("contentType") or "")
+    r["protected"] = {"reason": "; ".join(sens["protect"]), "hides": hides} if sens["protect"] else None
     r["softSignals"] = list(sens.get("warn") or [])
     user_chose = "restricted" in (r.get("touched") or [])
     if not set_publish:

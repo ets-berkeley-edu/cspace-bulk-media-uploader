@@ -240,8 +240,8 @@ Branch `feature/reader-account`. Restart first: `./bmu down sim`, then `./bmu up
 
 - [ ] *Automated:* `test_an_interns_draft`. As `intern`, create a job and add a file named `15-1234_1.jpg`. Expect no "can't read Object records" or "can't read Media records" message. Still expected until part 4: "can't update Media" or "can't create relations".
 - [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `20-0777_1.jpg`. Expect "No object 20-0777 in CollectionSpace": a real finding, made for the intern.
-- [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `12-2001_1.jpg`. Expect a protected file whose reason reads "marked sensitive in CollectionSpace", with no mention of Human Remains or "culturally", and no thumbnail.
-- [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `12-2003_1.jpg`. Expect the warning "Object 12-2003 has a note about access in CollectionSpace", without the kind of restriction.
+- [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `12-2001_1.jpg`. Expect a protected file whose reason reads "marked sensitive in CollectionSpace", with no mention of "culturally", and no thumbnail.
+- [ ] *Automated:* `test_an_interns_checks_use_the_read_only_account`. As `intern`, add `12-2004_1.jpg` (an object from a US site whose usage is burial). Expect the same reason, with no mention of the site or burial: the read-only account reads the place hierarchy too.
 - [ ] *Automated:* `test_staff_see_the_full_reasons`. Sign in as `admin` and preview the same draft: the full reasons are there.
 - [ ] *Automated:* `test_an_interns_lookups`. As `intern`: the Creator field's search finds terms, the Language list fills, and a date such as `1920s` gets its preview.
 - [ ] `./bmu logs sim web` shows lines like "reader: intern made 3 lookups (checking job …)".
@@ -498,6 +498,12 @@ Branch `fix/review-infra-2026-10-30`. Claude ran `terraform fmt`, `validate` and
 Branch `docs/review-design-2026-10-30`. Claude ran the backend suite with `tests/test_review_fixes_design.py`. Section 7 of the review is mostly wording in `docs/design.md`; these are the checks for the code that came with it.
 
 - [ ] Chunked uploads through the hosted CollectionSpace (review 7.14). With the QA sign-in in the shell as in section 11, `python scripts/check_cspace.py --tenant pahma --object <a test object number> --create`: "attach file (PUT media/{csid}/blob, chunked like the worker)" succeeds, and the Media record's blobCsid and Thumbnail are read back. If it fails where the earlier check passed, the worker's uploads fail on QA the same way: tell Claude.
+- [x] PAHMA's rules follow its public portal ETL. With the QA sign-in in the shell as in section 11, `python scripts/check_cspace.py --tenant pahma --object <an object from a US site> --show-object`: "first field collection place and its broader places" lists the places root first, with United States, the same as the public portal's place hierarchy for that object; "sensitivity by the tenant's rules" names the US-site rule only if the object is a burial object, charm stone or the like. Run it again signed in as the read-only account (BMU_Reader): the places are listed too. If either fails with a refusal, the role can't read `placeauthorities` or `relations`: `scripts/check_cspace_roles.py --tenant pahma` then reports them missing for BMU_Reader (deploy/README.md says to add them). Until they're added, a document linked to a burial object or the like is protected in case, with a warning.
+  (Passed, 17 December 2026, on PAHMA QA and PAHMA production, with an object from an Arizona site: the places were
+  listed root first through United States, Arizona and Southern Arizona, as on the public portal, and no rule applied.
+  At first BMU_Reader could read `relations` but not `placeauthorities` on either server; it was added to the role on
+  both. Then `check_cspace_roles.py` found nothing missing and no write for BMU_Reader, and signed in as the
+  BMU_Reader account itself the check listed the same places, with no write on any resource. MON-93.)
 - [ ] As `intern`, open the Drafts list where a staff-only draft has thumbnails: its expanded row and its preview show placeholders, not the images. Open the draft to interns: the images appear.
 - [ ] Optional: in a fix, retry a failed upload, then let the fix expire (or set its `draftExpiresAt` in the past and wait for the sweep): the restored document shows "Upload failed" with Retry.
 
@@ -573,7 +579,7 @@ of the stacks and the Demo tools. Rebuild first: `./bmu down sim`, then `./bmu u
 so not on the T-Mobile hotspot, which gives no IPv4).
 
 - [ ] **1. It starts seeded.** `./bmu logs sim fakecspace` shows Uvicorn on port 8180, and Demo tools' sample objects
-  list the 14 Objects (12-2001 to 12-2003 sensitive, 3-1004 deleted). `curl localhost:8180/_fake/state` shows one
+  list the 18 Objects (12-2001 to 12-2007 sensitive or nearly, 3-1004 deleted). `curl localhost:8180/_fake/state` shows one
   Media record, 15-1234.
 - [ ] **2. Sign in** as `admin` (staff), `intern` (intern) and `reader` (refused), with Sign in as and by typing.
 - [ ] **3. A job runs.** Submit a job with `15-1240_1.jpg` and `1-2345_a.jpg`: Completed, with the Media records,
@@ -598,7 +604,7 @@ of its own. Serena's side is its testing checklist section 53. Start with `docke
 - [ ] **1. It starts the simulator.** `./bmu up shared` says "Starting the shared simulator from ../cspace-fakecspace",
   then the BMU is up at http://localhost:5673 with the label "Local · simulator shared with Serena". `./bmu status`
   lists `shared`.
-- [ ] **2. Seeded.** Demo tools' sample objects list the 14 Objects. `./bmu up shared` again says the simulator is
+- [ ] **2. Seeded.** Demo tools' sample objects list the 18 Objects. `./bmu up shared` again says the simulator is
   already running, and the objects are still 14 (not 28).
 - [ ] **3. A job runs.** A job with `15-1240_1.jpg`: Completed, and `curl -s localhost:8680/_fake/media` lists its
   Media record with a Blob.
@@ -1858,8 +1864,8 @@ cd <your clone> && ./bmu aws logs worker --env ucb-qa
 The design's Retention and audit, Tamper resistance (built on branch `feature/audit-object-lock`, BMU issue 207):
 with `AUDIT_OBJECT_LOCK=true`, the staging bucket has S3 Object Lock on, with no default retention, and the app
 writes each audit file with a governance retention of 365 days. The backend tests check this against moto; this
-section checks it in AWS, where it matters. CloudTrail data events for the audit files are not built yet (design:
-Open questions, Blocking production): when they are, they get a section of their own.
+section checks it in AWS, where it matters. CloudTrail data events for the audit files (the audit trail,
+`AUDIT_TRAIL`) are tried on `ucb-qa` in section 49.
 
 Before you start: Operations has added `s3:PutBucketObjectLockConfiguration` to production's deployer role (it is in
 `deploy/iam/bmu-deployer-policy.json` since 1 December 2026), and production's settings have `PROTECT_DATA=true` and
@@ -2430,6 +2436,145 @@ only the files' headers and "via" comments changed. Claude also ran the backend 
    `backend` job pass.
 4. If a file loses its pins or `dependencies` fails, tell Claude: the fallback is to switch Dependabot off for
    `/backend` pip and run `backend/pin-requirements.sh --upgrade` in a scheduled workflow.
+
+## 49. The audit trail, on ucb-qa (steps 1 to 5 passed, 15 and 16 December 2026; optional step 6 not run)
+
+Branch `feature/audit-trail` (design: Retention and audit, Tamper resistance). With `AUDIT_TRAIL=true`, Terraform
+makes the BMU's own CloudTrail trail, `bmu-<env>-audit`. It records every write to the audit table and to `audit/`
+in the staging bucket (data events only), into a bucket of its own, `bmu-<env>-audit-trail-<account>-<region>`,
+which the web and worker roles can't reach. `terraform test` and `test_deploy.py` check the trail, its selectors and
+its bucket's policy against a simulated AWS; this section checks that the deployer can make it, that CloudTrail
+writes to the bucket, and that the app's audit writes are recorded. On `ucb-qa` there is no Object Lock, so the
+trail's bucket is still emptied by `destroy`.
+
+Before you start, Operations has done three things for `ucb-qa` (deploy/iam/README.md):
+
+- agreed to the BMU's own trail, rather than adding data events to Control Tower's organisation trail;
+- re-attached parts 2 and 3 of QA's deployer policy to `rtl-BmuQaDeployer`
+  (`python3 deploy/iam/split-policy.py --env qa` writes them; part 1 is unchanged);
+- applied the pipeline root again (`./bmu aws pipeline --env ucb-qa`, as an administrator), so that the deploy
+  pipeline's build role has the new parts too.
+
+Without them, the deploy stops with `AccessDenied` on `cloudtrail:CreateTrail` (or `DescribeTrails`), after
+creating the trail's bucket.
+
+Every command below runs from your clone, signed in with `aws sso login --sso-session berkeley`:
+
+```bash
+cd <your clone>
+```
+
+- [x] **1. Nothing changes until it's turned on.** In the plan of the next `ucb-qa` deploy with this branch merged
+  (the Deploy workflow's plan job, or `./bmu aws plan --env ucb-qa`), look for `cloudtrail` and `audit_trail`.
+  Expected: none of either, apart from the new output `audit_trail_bucket = ""`. (Passed, 15 December 2026: the
+  Deploy workflow's run at `main`'s commit a276d21, with PRs 228 and 235. Its plan was 2 to add, 2 to change and
+  2 to destroy, only the new image's task definitions and the services using them, with no `cloudtrail` and only the
+  new output; the apply finished with no `AccessDenied`.)
+- [x] **2. Turn it on.** Set the setting in SSM's settings document:
+
+  ```bash
+  ./bmu aws settings set --env ucb-qa AUDIT_TRAIL true
+  ```
+
+  Then run the Deploy workflow for `ucb-qa`. Expected, in its plan: 8 to add for the trail, and nothing replaced or
+  destroyed but the task definitions (so, with a new image, `10 to add, 2 to change, 2 to destroy` in all):
+  - `aws_s3_bucket.audit_trail[0]` and its `ownership_controls`, `public_access_block`,
+    `server_side_encryption_configuration`, `versioning`, `lifecycle_configuration` and `policy`;
+  - `aws_cloudtrail.audit[0]`, with two `advanced_event_selector` blocks and no `event_selector`.
+
+  There should be no `aws_s3_bucket_object_lock_configuration.audit_trail` (that comes only with
+  `AUDIT_OBJECT_LOCK`). The task definitions change as on every deploy (the new image). Approve the apply. Expected:
+  it finishes with no `AccessDenied`. If one appears, note the action and stop: Operations' parts are out of date.
+  (Passed, 16 December 2026: the Deploy workflow's run 49893112947 at commit 10a03f4. Its plan was 10 to add, 2 to
+  change and 2 to destroy: the 8 above, with both `advanced_event_selector` blocks, and the new image's two task
+  definitions with the services using them. The apply finished with the same counts and no `AccessDenied`.)
+- [x] **3. The trail is logging what it should.** Check the trail and its selectors:
+
+  ```bash
+  aws cloudtrail get-trail-status --profile bmu-qa-deploy --name bmu-qa-audit --query '{IsLogging:IsLogging,LatestDeliveryError:LatestDeliveryError}'
+  ```
+
+  ```bash
+  aws cloudtrail get-event-selectors --profile bmu-qa-deploy --trail-name bmu-qa-audit --query 'AdvancedEventSelectors[].Name'
+  ```
+
+  Expected: `"IsLogging": true` and no `LatestDeliveryError`, then the two names `Writes to the audit files` and
+  `Writes to the audit table`. (Passed, 16 December 2026, a few minutes after the deploy.)
+- [x] **4. Make some audit entries.** Sign in to the app as a staff member. Make a draft with one synthetic file,
+  **Submit** it, choose **Edit** on it in the Job queue (it goes back to Drafts), then **Delete** it. Each of these
+  three writes an audit entry, and nothing is created in PAHMA QA (the job never runs). Note the time. (Done,
+  16 December 2026: submitted at 20:25:55 UTC, edited at 20:26:16, deleted at 20:26:36; the job never ran.)
+- [x] **5. The trail recorded them.** CloudTrail delivers its log files within about 15 minutes, so wait that long.
+  Then find the trail's bucket and list the writes it recorded:
+
+  ```bash
+  b=$(aws s3api list-buckets --profile bmu-qa-deploy --query "Buckets[?starts_with(Name, 'bmu-qa-audit-trail-')].Name" --output text)
+  ```
+
+  ```bash
+  for key in $(aws s3api list-objects-v2 --profile bmu-qa-deploy --bucket "$b" --prefix AWSLogs/ --query 'Contents[?contains(Key, `/CloudTrail/`) && ends_with(Key, `.json.gz`)].Key' --output text); do aws s3 cp "s3://$b/$key" - --profile bmu-qa-deploy | gunzip; done | jq -r '.Records[] | [.eventTime, .eventName, (.userIdentity.sessionContext.sessionIssuer.userName // .userIdentity.type), (.requestParameters.tableName // .requestParameters.key // ([.resources[]?.ARN | split("/") | last] | join(",")))] | @tsv'
+  ```
+
+  Expected, all by `bmu-qa-web` and at about the times you noted: a `PutItem` on `bmu-qa-audit` for Submit, another
+  for Edit, and a `TransactWriteItems` for Delete, whose tables include `bmu-qa-audit`. Nothing only from another
+  table, and nothing from `staging/`. (Audit files, under `audit/`, are written only for large runs and deletions, so
+  there may be none.) The output names roles and tables only; if you paste it anywhere, check it has no account number.
+
+  Some audit entries are written in a transaction with the change they describe: a job's or a document's deletion
+  (`Storage.audit_once`, `delete_row_if_unchanged`) and a finished run (`finish_run`). So whoever searches the trail
+  for writes to the audit table must look for `TransactWriteItems` as well as `PutItem`.
+
+  (Passed, 16 December 2026: exactly three records, all by `bmu-qa-web`: `PutItem` on `bmu-qa-audit` at 20:25:55 and
+  20:26:15 UTC, and `TransactWriteItems` at 20:26:35. The command then printed no table for the transaction; it has
+  since been changed to take the table from the event's `resources`, tried only on made-up records, and to read only
+  the `.json.gz` log files.)
+- [ ] **6. Log file validation (optional).** Signed in with your RTL-Developer profile (the deployer has no
+  `cloudtrail:ListPublicKeys`), check that no log file was changed or removed since step 2:
+
+  ```bash
+  p=$(aws configure list-profiles | grep '^RTL-Developer-')
+  ```
+
+  ```bash
+  aws cloudtrail validate-logs --profile "$p" --trail-arn "$(aws cloudtrail describe-trails --profile "$p" --trail-name-list bmu-qa-audit --query 'trailList[0].TrailARN' --output text)" --start-time <step 2's time, e.g. 2026-12-04T17:00:00Z>
+  ```
+
+  Expected: every digest file and log file `valid`, and no `INVALID`. An `AccessDenied` on reading the bucket means
+  the RTL-Developer permission set can't read it: skip this step and note it.
+- [ ] **7. Leave it on, or turn it off.** It costs little (the audit writes are few). To turn it off,
+  `./bmu aws settings set --env ucb-qa AUDIT_TRAIL false` and run the Deploy workflow: its plan destroys the trail
+  and its bucket (8 to destroy; the bucket is emptied first, since `ucb-qa` doesn't protect its data).
+
+## 50. PAHMA's ETL sensitivity rules, the ucb-qa smoke test (passed 17 December 2026)
+
+The `ucb-qa` deploy of `main` at a62f6fc, which brings PR 243: PAHMA's sensitivity rules follow the public portal
+ETL's own tests, with the place hierarchy read through `placeauthorities` and `relations` (MON-93). These checks run in
+the app at `ucb-qa`, against PAHMA QA, with a synthetic JPEG (a colour gradient, not a collection image). Production's
+deploy waits until they pass.
+
+- [x] **1. The deploy.** The web app and the worker run image a62f6fc387a3, PAHMA's read-only account is set, the
+  audit trail logs, and `/api/health` answers 200. (Passed, 17 December 2026.)
+- [x] **2. A draft as staff.** Sign in with your own PAHMA QA account and make a draft with one synthetic JPEG for
+  each of two objects:
+  - the Arizona-site object from section 14 (2-68512). Expected: not protected, Public portal "Public", and no
+    "protected in case" warning;
+  - an object from a US site with a charm stone, burial or the like in its record (1-69768: a California object
+    whose object class is Charmstones). Expected: Protected, Public portal "Hidden: object sensitive", and the reason
+    names the US-site rule.
+
+  (Passed, 17 December 2026: both as expected. The Arizona document's one warning was that a Media record with ID
+  2-68512 already exists, which has nothing to do with sensitivity. 1-69768 matched through the record's text
+  (its object class), not its first object name.)
+- [x] **3. The same draft as an intern.** Open the draft to interns, then sign in as a PAHMA QA account with
+  BMU_Intern. Expected: the intern can edit the draft; the lookups go through the read-only account with no error;
+  the Arizona document is Public, and its existing-Media warning names no CSID; the US-site document is Protected
+  and hidden, with the reason "marked sensitive in CollectionSpace" (not the rule) and no thumbnail. (Passed,
+  17 December 2026.)
+- [x] **4. Submit, Edit and Delete, as staff.** Submit the draft before the queue's run time: it waits in the Job
+  queue for the next run. Edit it ("Edit anyway"): it goes back to Drafts with its documents, still protected, and
+  the Drafts list shows the 7-day expiry of a draft with protected files. Delete it: it is gone from Drafts, and the
+  confirmation says it created nothing in CollectionSpace. (Passed, 17 December 2026: submitted at 12:13 PM for the
+  7:00 PM run, moved back and deleted before it; the job then answers 404, and nothing was created in PAHMA QA.)
 
 ## Not tests, but still open
 

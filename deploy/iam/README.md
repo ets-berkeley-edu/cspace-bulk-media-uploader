@@ -118,6 +118,17 @@ From Serena's stage 2 deployer policy (`ets-berkeley-edu/cspace-media-server`, `
   (`../README.md`, Settings in SSM Parameter Store). The deployer only reads them (`ssm:GetParameters`); the
   account's administrator writes them with `./bmu aws settings push` and `set`. Adding it changed parts 1 and 3; part 2 is
   unchanged.
+- **Added December 2026, the audit trail** (`AuditTrailList`, `AuditTrail`): with `AUDIT_TRAIL=true`, Terraform makes
+  the trail `bmu-<env>-audit` (`../terraform/app/trail.tf`). `cloudtrail:DescribeTrails` takes no resource, so it has
+  a statement of its own on `*`; the writes are limited to that one trail. Its bucket is a `bmu-<env>-*` bucket, which
+  `Buckets` already covers. Adding them changed parts 2 and 3; part 1 is unchanged.
+- **Added December 2026, reading the pipeline's build logs** (`PipelineLogsRead`, as Serena's): the deployer may read
+  (`logs:FilterLogEvents` and `logs:GetLogEvents` only) the log group of its UC Berkeley environment's deploy pipeline,
+  `/pipeline/bmu-ucb-<env>` (`../terraform/pipeline/build.tf`), where the plan a reviewer approves is, so that the
+  person deploying can read it from the command line (`pipeline-log`, `deploy-run`). It names that one group, not
+  `/pipeline/*`, since other workloads share the account, and can't write to it or delete it: it is outside `/bmu/<env>/`,
+  so the deployer can't remove the record of what it deployed. A personal environment's pipeline (`personal-rehearsal`)
+  isn't covered: there the administrator reads it. Adding it changed parts 2 and 3; part 1 is unchanged.
 
 - **Split by environment, 30 November 2026 (PA2):** the policy became a template, filled in for each environment, so
   that QA's roles can't change production's resources, settings, Terraform state, secrets or keys, nor production's

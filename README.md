@@ -184,12 +184,16 @@ Sample objects (list them with `curl localhost:8180/_fake/objects`):
 | `9-9999` | Two objects share this number |
 | `3-1004` | Deleted in CollectionSpace, so searches don't find it |
 | `12-2001` | Sensitive: culturally sensitive, Human Remains department |
-| `12-2002` | Sensitive: NAGPRA status and a display restriction at the "restriction" level |
-| `12-2003` | Not sensitive, but a display restriction at the "preference" level (a warning) |
+| `12-2002` | Sensitive: culturally sensitive, another department (its display restriction doesn't count) |
+| `12-2003` | Not sensitive: a display restriction at the "preference" level only |
+| `12-2004` | Sensitive: from a US site, its usage is burial |
+| `12-2005` | Not sensitive: its usage is burial, but it isn't from a US site |
+| `12-2006` | Sensitive: from a US site, its name is charm stone |
+| `12-2007` | Sensitive: from a US site, "human remains" in its description |
 
-Documents linked to `12-2001` or `12-2002` become protected files automatically; `12-2003` gives a warning.
-The rules are in `backend/bmu/tenants/pahma.yaml` (`sensitivity`), and the Object field names they read must be
-confirmed on the QA tenant with `scripts/check_cspace.py --object <number> --show-object`.
+Documents linked to the sensitive ones become protected files automatically. The rules are the tests of PAHMA's
+public portal ETL (`backend/bmu/tenants/pahma.yaml`, `sensitivity`, says where each one comes from); confirm the
+Object field names they read on the QA tenant with `scripts/check_cspace.py --object <number> --show-object`.
 
 The sample Persons are Madeleine W. Fang, Leslie Freund, Natasha Johnson, Michael T. Black, Linda Waterfield and
 Zachary Williams; the sample Organizations are the Phoebe A. Hearst Museum of Anthropology and the University of
