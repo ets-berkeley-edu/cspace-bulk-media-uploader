@@ -2437,7 +2437,7 @@ only the files' headers and "via" comments changed. Claude also ran the backend 
 4. If a file loses its pins or `dependencies` fails, tell Claude: the fallback is to switch Dependabot off for
    `/backend` pip and run `backend/pin-requirements.sh --upgrade` in a scheduled workflow.
 
-## 49. The audit trail, on ucb-qa (steps 1 to 5 passed, 15 and 16 December 2026; optional step 6 not run)
+## 49. The audit trail, on ucb-qa and production (ucb-qa: steps 1 to 6 passed, 15 to 17 December 2026; production: passed 17 December 2026)
 
 Branch `feature/audit-trail` (design: Retention and audit, Tamper resistance). With `AUDIT_TRAIL=true`, Terraform
 makes the BMU's own CloudTrail trail, `bmu-<env>-audit`. It records every write to the audit table and to `audit/`
@@ -2528,7 +2528,7 @@ cd <your clone>
   20:26:15 UTC, and `TransactWriteItems` at 20:26:35. The command then printed no table for the transaction; it has
   since been changed to take the table from the event's `resources`, tried only on made-up records, and to read only
   the `.json.gz` log files.)
-- [ ] **6. Log file validation (optional).** Signed in with your RTL-Developer profile (the deployer has no
+- [x] **6. Log file validation (optional).** Signed in with your RTL-Developer profile (the deployer has no
   `cloudtrail:ListPublicKeys`), check that no log file was changed or removed since step 2:
 
   ```bash
@@ -2540,10 +2540,63 @@ cd <your clone>
   ```
 
   Expected: every digest file and log file `valid`, and no `INVALID`. An `AccessDenied` on reading the bucket means
-  the RTL-Developer permission set can't read it: skip this step and note it.
-- [ ] **7. Leave it on, or turn it off.** It costs little (the audit writes are few). To turn it off,
+  the RTL-Developer permission set can't read it: skip this step and note it. (Passed, 17 December 2026, from
+  2026-12-16T20:30:00Z: 24 of 24 digest files and 1 of 1 log file valid. The RTL-Developer permission set could read
+  the bucket. Two more `ucb-qa` deploys that day, at `a62f6fc` and `63a6c69`, left the trail unchanged, and it
+  recorded that day's audit writes, all by `bmu-qa-web`.)
+- [x] **7. Leave it on, or turn it off.** It costs little (the audit writes are few). To turn it off,
   `./bmu aws settings set --env ucb-qa AUDIT_TRAIL false` and run the Deploy workflow: its plan destroys the trail
-  and its bucket (8 to destroy; the bucket is emptied first, since `ucb-qa` doesn't protect its data).
+  and its bucket (8 to destroy; the bucket is emptied first, since `ucb-qa` doesn't protect its data). (Left on.)
+
+### On production (passed 17 December 2026; MON-17)
+
+The same steps on `ucb-prod`, where `PROTECT_DATA` and `AUDIT_OBJECT_LOCK` are on, so the trail's bucket also has
+Object Lock: every log file is kept for a year in governance mode, and the bucket can't be emptied before then
+(deploy/README.md, `AUDIT_OBJECT_LOCK`). Production's deployer, `rtl-BmuProdDeployer`, is Operations' only, so the
+checks below use your RTL-Developer profile, which can read the trail and its bucket.
+
+**Check the settings before the deploy.** Production's first deploy after the trail was merged (17 December 2026, at
+`63a6c69`, for another change) ran without it: `AUDIT_TRAIL` hadn't been set in production's settings, and nobody
+noticed that its plan showed `audit_trail_bucket = ""`. Before a deploy meant to add the trail, read production's
+settings (`rtl-BmuProdSettings` may use `ssm:GetParameters`, not `GetParameter`):
+
+```bash
+aws ssm get-parameters --profile <the rtl-BmuProdSettings profile> --region us-west-2 --names /bmu-prod/settings/all --query 'Parameters[0].Value' --output text | grep -E '^(AUDIT_TRAIL|AUDIT_OBJECT_LOCK|PROTECT_DATA)='
+```
+
+and in the plan, look for `aws_cloudtrail.audit[0] will be created`: an empty `audit_trail_bucket` means the trail is
+off.
+
+- [x] **P1. Prerequisites.** Operations re-attached parts 2 and 3 of production's deployer policy (10 December 2026)
+  and applied production's pipeline root again (16 December 2026: 0 added, 2 changed). Production's settings had
+  `PROTECT_DATA="true"` and `AUDIT_OBJECT_LOCK="true"` and no `AUDIT_TRAIL`, and the staging bucket's Object Lock
+  was `Enabled` with no default rule (`aws s3api get-object-lock-configuration`). (Checked 17 December 2026.)
+- [x] **P2. Turn it on and deploy.** `./bmu aws settings set --env ucb-prod AUDIT_TRAIL true`, as
+  `rtl-BmuProdSettings`; then `ucb-qa` at the same commit first (production takes only a commit `ucb-qa` ran), then
+  production's Deploy workflow, which Operations approves. Expected, in production's plan: 11 to add, 2 to change,
+  2 to destroy: the 8 resources of step 2 and `aws_s3_bucket_object_lock_configuration.audit_trail[0]`
+  (`Enabled`, `GOVERNANCE`, 365 days), with `force_destroy = false` on the bucket, and the new image's two task
+  definitions and the services using them. (Passed, 17 December 2026: `ucb-qa` run 50162864167 at `f5013b6`, the image
+  only and the trail unchanged; production run 50165684616 at `f5013b6`, its plan and apply exactly as expected, with
+  no `AccessDenied`.)
+- [x] **P3. The trail is logging.** As step 3, with `--name bmu-prod-audit`. (Passed, 17 December 2026: logging, no
+  delivery or digest error, its first digest file a minute after it was made, and the two selectors.)
+- [x] **P4. Make some audit entries.** As step 4. In production, first check the Job queue's next run time is hours
+  away, give the job a name that says it's a test, and set the document's handling to Media only (no object), so that
+  even a run would make no Object; never choose Run now. (Done, 17 December 2026, with one synthetic 64×64 PNG: the
+  next run was at 7:00 PM; submitted, edited and deleted at 22:13 UTC; the job never ran.)
+- [x] **P5. The trail recorded them.** As step 5, with `bmu-prod-audit-trail-`. Then check that a log file is locked:
+
+  ```bash
+  aws s3api get-object-retention --profile "$p" --bucket "$b" --key "$(aws s3api list-objects-v2 --profile "$p" --bucket "$b" --prefix AWSLogs/ --query 'Contents[?contains(Key, `/CloudTrail/`) && ends_with(Key, `.json.gz`)] | [0].Key' --output text)"
+  ```
+
+  Expected: `"Mode": "GOVERNANCE"` and a `RetainUntilDate` a year after the file was written. (Passed, 17 December
+  2026: exactly three records, all by `bmu-prod-web`: `PutItem` on `bmu-prod-audit` at 22:13:25 and 22:13:30 UTC, and
+  `TransactWriteItems` on `bmu-prod-audit` and `bmu-prod-jobs` at 22:13:39; the log file is under `GOVERNANCE`
+  retention until 17 December 2027.)
+- [x] **P6. Log file validation.** As step 6, with `bmu-prod-audit`, after the next digest file. (Passed, 17 December
+  2026, from 21:55 UTC: 1 of 1 digest file and 2 of 2 log files valid.)
 
 ## 50. PAHMA's ETL sensitivity rules, the ucb-qa smoke test (passed 17 December 2026)
 
