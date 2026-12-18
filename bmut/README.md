@@ -3,7 +3,8 @@
 Browser checks of the BMU on a local stack with the simulated CollectionSpace, written as the team writes them for
 BOA (bea), Damien (mrsbaylock), Diablo (xena) and Serena (serenade): pytest, with a page object per screen in
 `pages/` and the tests in `tests/`. They run only against the local test stack, never QA, AWS or production: they
-sign in with the simulator's synthetic accounts and create jobs.
+sign in with the simulator's synthetic accounts and create jobs. The one exception is `readonly/`, a few checks that
+never sign in and send only GET requests, for after a deploy (see Read-only checks after a deploy, below).
 
 ## Running it
 
@@ -32,13 +33,42 @@ plus the tests.
   and page HTML), and the log ends with each service's last 200 lines. It isn't a required check yet (testing
   checklist section 17). Still run `./bmu test` yourself before pushing a UI change: it's quicker than waiting for CI.
 
+## Read-only checks after a deploy
+
+```
+./bmu test-readonly https://bmu.cspace.berkeley.edu       # production
+./bmu test-readonly https://bmu-qa.cspace.berkeley.edu    # ucb-qa
+./bmu test-readonly https://bmu.cspace.berkeley.edu --headed -k museums
+```
+
+`readonly/test_after_deploy.py` checks what anyone sees signed out: the sign-in page (heading, the note about the
+password, labelled fields), the environment label and museums that `/api/env` gives, the browser tab's title, the
+keyboard starting at the username, every page's address sending you to sign in first (and which ones it remembers
+to return to), and no errors in the console. It needs no stack: `./bmu test-readonly` only makes `bmut/.venv` if
+there isn't one. `./bmu test` runs them too, against the test stack, so CI keeps them working.
+
+**They never sign in.** Signing in isn't read-only: it stores a session, and opening a draft or the queue saves check
+results. Three things keep these tests read-only, whatever a test does (`readonly/conftest.py`):
+
+- their page object refuses to type, click or choose files;
+- every page gets a script, before its own, that refuses any request but GET (fetch, XMLHttpRequest, beacons, form
+  submissions); the first test, `test_the_guard_refuses_everything_but_get`, proves it on a dead local address,
+  never the deployment;
+- after every test, Chrome's own network log must show only GET requests, none with credentials, the page must have
+  refused nothing, and the browser must hold no cookie. Any of these fails the test.
+
+The main suite's guard is unchanged: its tests still refuse anything but the test stack. `readonly/` has a `base_url`
+of its own (`BMUT_READONLY_URL`, set by `./bmu test-readonly`). A new read-only check goes in `readonly/`, uses
+`ReadOnlyPage` (or only waits and reads), and never signs in. `scripts/smoke_check.py` checks the same deployment
+without a browser (deploy/README.md, Checking a deployment, read-only).
+
 ## How the tests are ordered
 
 - **Each test has its own browser**, so a sign-in or a dark-mode choice ends with the test. A file that works
   through drafts as people would keeps one browser per user for all its tests instead (`admin`, `intern`, `limited`;
   `conftest.signed_in_browser`): a second sign-in as the same user is a session of its own, and finds a draft the
   first has open held by it. A failed test saves a screenshot of each browser it used.
-- **The files run in `conftest.py`'s `FILE_ORDER`**: what only looks first (sign-in, then the tabs), then what changes
+- **The files run in `conftest.py`'s `FILE_ORDER`**: what only looks first (the read-only checks, sign-in, then the tabs), then what changes
   the stack's data (the job flow, then roles, three kinds of result, Submit for review, Drafts and Job queue, Create /
   edit job, drafts and their addresses, the rest of roles, Finished jobs, jobs that collide in the queue, and last Demo
   tools, which deletes every job). Each file's tests run in file order, never in parallel or shuffled. A new file goes
@@ -52,6 +82,7 @@ plus the tests.
 
 | Tests | What |
 | --- | --- |
+| `readonly/test_after_deploy.py` | Read-only checks after a deploy (above), signed out and with GET requests only: the page's guard, the sign-in page, the environment label and museums from `/api/env`, the tab's title, the keyboard at the username, every page's address asking to sign in first, no console errors |
 | `tests/test_sign_in.py` | Sign-in and sign-out (section 2): returning to the page asked for, a wrong password, empty fields (no request sent), the environment label, accounts refused at sign-in with what they lack (`newstaff`, `reader`, and the read-only account `bmureader`; sections 2i, 2k), signing out, a session that ended |
 | `tests/test_tabs.py` | Tabs as pages (section 2): a reload keeps the tab, Back goes through the tabs, the browser tab's title, Page not found, dark mode |
 | `tests/test_job_flow.py` | One job from start to finish (sections 2, 2a, 2b): naming a job gives the address its id, two files upload and are found in CollectionSpace, a reload keeps the draft, Drafts and back, Submit lands on Job queue, and the run ends Completed in Finished jobs |

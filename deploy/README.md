@@ -714,6 +714,11 @@ headers, that `http://` sends you to `https://` (reported as information where p
 also checks that the served bundle is the expected build; `--allow-demo` accepts a Demo build. It exits 1 if any check
 fails. `tests/test_smoke_check.py` runs it against the web app.
 
+In a browser, `./bmu test-readonly https://bmu.cspace.berkeley.edu` runs `bmut/readonly`: the sign-in page with the
+deployment's label and museums, every page sending you to sign in first, the tab's title and no console errors. They
+never sign in either, and Chrome's network log must show only GETs (bmut/README.md, Read-only checks after a deploy).
+After a production deploy, run both.
+
 **What is not read-only.** Signing in to the BMU stores a session (with the password, encrypted), every signed-in
 request updates it, and viewing a draft or the queue re-runs its checks against CollectionSpace and saves any result
 that changed. None of this writes to CollectionSpace, but it writes to the BMU's tables: in production, check only

@@ -68,6 +68,7 @@ npm run build:demo                          # build with Demo tools
 ./bmu test          # fresh bmu-test stack on its own ports (app → http://localhost:5573), then every test, headless
 ./bmu test -k sign_out --headed   # one test, with the browser showing
 ./bmu test-down
+./bmu test-readonly https://bmu.cspace.berkeley.edu   # read-only browser checks of a deployment (bmut/readonly): never signs in, GETs only
 ```
 
 CI (`.github/workflows/ci.yml`) runs `pytest -q`, then `npm run lint`, `typecheck`, `test` and `build`, and a
