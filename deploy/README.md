@@ -695,6 +695,35 @@ still try to read it (and fail with a 403 when you aren't signed in):
   with its saved sign-in deleted at once. Reschedule it to finish; the rerun checks what an unconfirmed step saved.
   Deploy between runs when you can.
 
+## Checking a deployment, read-only
+
+`scripts/smoke_check.py` checks a deployed BMU, production included, without changing anything. It sends only GET
+requests, keeps no cookies and signs in to nothing, so it writes nothing to the BMU's tables or bucket and never
+reaches CollectionSpace. It needs only Python's standard library:
+
+```bash
+python3 scripts/smoke_check.py --museum pahma                                   # production
+python3 scripts/smoke_check.py https://bmu-qa.cspace.berkeley.edu --dist frontend/dist
+```
+
+It checks `/api/health` and `/api/env` (label, real CollectionSpace, museums), that the app's page and a reload of
+an inner page are served with their script and style files, that signed-in endpoints answer 401 and unknown API
+paths 404, that the app is a production build (no Demo tools: their pane's chunk isn't in the bundle), the security
+headers, that `http://` sends you to `https://` (reported as information where port 80 doesn't answer, as on
+`ucb-qa` and `ucb-prod`) and that the certificate has 30 days or more left. `--bundle` or `--dist` (a frontend build)
+also checks that the served bundle is the expected build; `--allow-demo` accepts a Demo build. It exits 1 if any check
+fails. `tests/test_smoke_check.py` runs it against the web app.
+
+**What is not read-only.** Signing in to the BMU stores a session (with the password, encrypted), every signed-in
+request updates it, and viewing a draft or the queue re-runs its checks against CollectionSpace and saves any result
+that changed. None of this writes to CollectionSpace, but it writes to the BMU's tables: in production, check only
+what this script and the read-only commands below can see. Never submit or run a job there to test it.
+
+Also read-only, with AWS credentials: `./bmu aws status --env ucb-prod` and `./bmu aws logs --env ucb-prod web` (or
+`worker`). Against CollectionSpace, as your own account: `scripts/check_cspace.py` **without** `--create` (with it,
+it creates records), and `scripts/check_cspace_roles.py`. `./bmu aws plan` is not on the list: Terraform locks the
+state while it plans.
+
 ## If something goes wrong
 
 - **"Not signed in to AWS", "No valid credential sources found" or "refresh cached SSO token failed".** The
