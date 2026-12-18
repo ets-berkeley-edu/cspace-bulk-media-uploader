@@ -6,7 +6,7 @@
 #   docker build --platform linux/arm64 -f deploy/fakecspace.Dockerfile -t fakecspace .
 # It isn't CollectionSpace: its accounts are synthetic and their passwords public (each is its user name), and its data
 # is in memory.
-FROM public.ecr.aws/docker/library/python:3.11-slim-trixie@sha256:673719e071ecf27434fd2635bbd8d00f49f4fdd81f243143438a42ced8bedf60
+FROM public.ecr.aws/docker/library/python:3.11-slim-trixie@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 # eMudhra CA compromise (Oct 2026): take Debian's fixed ca-certificates even if the base image predates it;
 # the build fails if the installed version is older than the fix.
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade ca-certificates \

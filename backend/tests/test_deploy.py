@@ -126,6 +126,20 @@ def test_the_image_builds_the_production_app():
     assert "**/.env" in ignore and "deploy/environments/*.local.conf" in ignore and "**/.terraform" in ignore
 
 
+def test_the_python_images_share_one_base_image():
+    # Dependabot's images group has proposed new digests for backend/Dockerfile only (PRs 189 and 227) and closed its
+    # one deploy/Dockerfile proposal as "no longer updatable" (PR 138); ECR Public serves the Docker Hub digest. Move
+    # all three together, so the local stack and CI test the base image production runs.
+    paths = ("backend/Dockerfile", "deploy/Dockerfile", "deploy/fakecspace.Dockerfile")
+    bases = {}
+    for path in paths:
+        froms = re.findall(r"^FROM \S*python:(\S+)", (DEPLOY.parent / path).read_text(), re.MULTILINE)
+        assert len(froms) == 1, path
+        bases[path] = froms[0]
+    assert len(set(bases.values())) == 1, f"the python base images differ: {bases}"
+    assert all("@sha256:" in base for base in bases.values())  # pinned by digest as well as tag (review 5.7)
+
+
 def test_the_bmus_images_have_no_simulator_and_the_simulators_image_has_no_bmu():
     production = (DEPLOY / "Dockerfile").read_text()
     local = (DEPLOY.parent / "backend" / "Dockerfile").read_text()
