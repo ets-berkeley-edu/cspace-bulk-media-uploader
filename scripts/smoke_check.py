@@ -164,6 +164,7 @@ def run(base, museum=None, bundle=None, allow_demo=False, check_http=True, check
     if https and check_cert:
         try:
             ctx = ssl.create_default_context()
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2  # never offer TLS 1.0 or 1.1
             with socket.create_connection((host, urllib.parse.urlsplit(base).port or 443), timeout=10) as sock:
                 with ctx.wrap_socket(sock, server_hostname=host) as tls:
                     not_after = tls.getpeercert()["notAfter"]
