@@ -688,8 +688,8 @@ def test_cached_role_credentials_without_an_sso_token_are_not_signed_in(tmp_path
     fake.chmod(0o755)
     env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(tmp_path), "AWS_PROFILE": profile,
            "AWS_CONFIG_FILE": str(tmp_path / "config"), "AWS_SHARED_CREDENTIALS_FILE": str(tmp_path / "credentials")}
-    functions = _aws_sh_functions("die", "aws_", "sso_profile", "sign_in_hint", "sso_token_ok", "signed_in_as",
-                                  "signed_in_account", "check_account")
+    functions = _aws_sh_functions("die", "aws_", "sso_profile", "missing_profile", "sign_in_hint", "sso_token_ok",
+                                  "signed_in_as", "signed_in_account", "check_account")
     out = subprocess.run(["bash", "-c", f"ENV=ucb-qa AWS_REGION=us-west-2 ACCOUNT_ID=111111111111\n{functions}\n"
                           "check_account && echo signed-in"], env=env, capture_output=True, text=True)
     if signed_in:
@@ -698,6 +698,26 @@ def test_cached_role_credentials_without_an_sso_token_are_not_signed_in(tmp_path
         hint = "aws sso login --sso-session campus" if profile == "deployer" else "aws sso login --profile old-style"
         assert out.returncode == 1 and out.stderr.strip() == f"Not signed in to AWS for 'ucb-qa'. Run: {hint}"
         assert "made-up" not in out.stdout + out.stderr
+
+
+@pytest.mark.skipif(not shutil.which("aws"), reason="needs the AWS CLI, which reads the sample configuration")
+@pytest.mark.parametrize(("profile", "missing"), [
+    ("bmu-prod-deploy", "bmu-prod-deploy"),  # Operations' alone: signing in can't help anyone else
+    ("orphan", "gone"),  # the profile is there, but not the one it takes its role from
+])
+def test_a_missing_profile_is_not_reported_as_not_signed_in(tmp_path, profile, missing):
+    """The real AWS CLI fails on a profile it can't find before it calls AWS, so this needs no network."""
+    (tmp_path / "config").write_text(SAMPLE_AWS_CONFIG + "\n[profile orphan]\n"
+                                     "role_arn = arn:aws:iam::111111111111:role/deployer\nsource_profile = gone\n")
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "AWS_PROFILE": profile,
+           "AWS_CONFIG_FILE": str(tmp_path / "config"), "AWS_SHARED_CREDENTIALS_FILE": str(tmp_path / "credentials")}
+    functions = _aws_sh_functions("die", "aws_", "sso_profile", "missing_profile", "sign_in_hint", "sso_token_ok",
+                                  "signed_in_account")
+    out = subprocess.run(["bash", "-c", f"set -euo pipefail\nENV=ucb-prod AWS_REGION=us-west-2\n{functions}\n"
+                          "signed_in_account"], env=env, capture_output=True, text=True)
+    assert out.returncode == 1 and out.stdout == ""
+    assert out.stderr.startswith(f"No AWS profile '{missing}' on this computer") and "'ucb-prod' needs it" in out.stderr
+    assert "Not signed in" not in out.stderr and "sso login" not in out.stderr
 
 
 def _shell_words(aws_sh: str, variable: str) -> set[str]:
