@@ -329,14 +329,18 @@ signed_in_as() {
 }
 
 # The account AWS_PROFILE (in a build, the build's role) is signed in to; stops with the command that signs in if it
-# isn't. A build has no SSO token: CodeBuild gives it the role's credentials.
+# isn't, or says which profile this computer lacks. A build has no SSO token: CodeBuild gives it the role's credentials.
 signed_in_account() {
-  local who
+  local who missing
   if [ "${IN_BUILD:-false}" = true ]; then
     who="$(aws_ sts get-caller-identity --query Account --output text)" || die "The build's role can't sign in (above)."
   else
-    who="$(aws_ sts get-caller-identity --query Account --output text 2>/dev/null)" && sso_token_ok ||
+    who="$(aws_ sts get-caller-identity --query Account --output text 2>/dev/null)" && sso_token_ok || {
+      missing="$(missing_profile)"
+      [ -z "$missing" ] ||
+        die "No AWS profile '$missing' on this computer (~/.aws/config), and '$ENV' needs it: signing in won't help. See deploy/README.md, If something goes wrong."
       die "Not signed in to AWS for '$ENV'. Run: $(sign_in_hint)"
+    }
   fi
   echo "$who"
 }
@@ -802,6 +806,16 @@ sso_profile() {
     profile="$source"; hops=$((hops + 1))
   done
   echo "$profile"
+}
+
+# The profile this computer lacks: AWS_PROFILE, or the one its source_profile chain ends at; nothing if it has both, or
+# if the AWS CLI can't list them (version 1).
+missing_profile() {
+  local profiles profile
+  profiles="$(aws configure list-profiles 2>/dev/null)" || return 0
+  for profile in "$AWS_PROFILE" "$(sso_profile)"; do
+    grep -qxF -e "$profile" <<<"$profiles" || { echo "$profile"; return 0; }
+  done
 }
 
 sign_in_hint() {

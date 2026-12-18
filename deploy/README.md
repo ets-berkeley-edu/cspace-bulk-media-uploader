@@ -736,6 +736,11 @@ state while it plans.
   role from another, such as `bmu-qa-deploy`, it names that other profile's `--sso-session`; `aws sso login --profile
   bmu-qa-deploy` fails) and repeat the command; the failed command changed nothing. "Could not connect to the endpoint URL" for `oidc.….amazonaws.com`
   is the same renewal failing on the network (for example while changing networks or VPN): sign in again.
+- **"No AWS profile '…' on this computer".** The environment's `AWS_PROFILE`, or the profile it takes its role from,
+  isn't in `~/.aws/config`, so no sign-in can work. For an environment you deploy, add the profile (for `ucb-qa`:
+  "Sign-in", above). `ucb-prod`'s `bmu-prod-deploy` is Operations' alone: without it, check production with the
+  read-only checks above, or read the ECS services and the log groups `/bmu/prod/web` and `/bmu/prod/worker` with a
+  profile that can.
 - **"Docker isn't running".** Start Docker Desktop and run `./bmu aws deploy` again.
 - **The first creation fails.** Terraform stops at the resource that failed, says why, and keeps what it
   already created.
