@@ -27,7 +27,7 @@ _outcomes: dict[str, str] = {}
 
 # The test files in the order they run (the rest after them, alphabetically): what only looks first, then what
 # changes the stack's data (README: The order the tests run in). Demo tools last: it deletes every job.
-FILE_ORDER = ["test_sign_in.py", "test_tabs.py", "test_job_flow.py", "test_roles.py", "test_three_kinds_of_result.py",
+FILE_ORDER = ["test_after_deploy.py", "test_sign_in.py", "test_tabs.py", "test_job_flow.py", "test_roles.py", "test_three_kinds_of_result.py",
               "test_submit_for_review.py", "test_drafts_and_queue.py", "test_editor.py", "test_focus_and_scroll.py",
               "test_drafts_and_addresses.py", "test_roles_more.py", "test_finished_jobs.py", "test_queue_collisions.py",
               "test_demo_tools.py"]
@@ -94,8 +94,11 @@ def driver(request: pytest.FixtureRequest) -> Iterator[webdriver.Chrome]:
     browser.quit()
 
 
-def new_browser(config: pytest.Config) -> webdriver.Chrome:
+def new_browser(config: pytest.Config, logging: dict[str, str] | None = None) -> webdriver.Chrome:
+    """A Chrome of its own; `logging` turns on Chrome's logs (goog:loggingPrefs), as the read-only checks do."""
     options = webdriver.ChromeOptions()
+    if logging:
+        options.set_capability("goog:loggingPrefs", logging)
     if not (config.getoption("--headed") or os.environ.get("BMUT_HEADED") == "1"):
         options.add_argument("--headless=new")
     options.add_argument("--window-size=1400,1000")

@@ -12,6 +12,8 @@
 #   ./bmu aws ...       deploy to AWS and look after it: ./bmu aws help (deploy/README.md)
 #   ./bmu test [pytest options]   the Selenium tests (bmut/) on their own stack, started afresh; --headed shows Chrome
 #   ./bmu test-down     stop the test stack
+#   ./bmu test-readonly URL [pytest options]   read-only browser checks of a deployment, production included:
+#                       signed out, GET requests only (bmut/README.md, Read-only checks after a deploy)
 #
 # Each local environment is its own Docker Compose project (bmu-sim, bmu-qa, bmu-shared, bmu-test) with its own ports,
 # data, environment label (shown in the app's header) and session cookie, so they can run at once without signing each
@@ -204,7 +206,23 @@ case "$cmd" in
   test-down)
     placeholder_keys
     compose test down ;;
+  test-readonly)
+    # Read-only browser checks of a deployed BMU (bmut/readonly): they never sign in, and send only GETs. No stack.
+    url="${1:-}"
+    case "$url" in
+      https://*|http://localhost*|http://127.0.0.1*) shift ;;
+      *) echo "Usage: ./bmu test-readonly URL [pytest options], e.g. ./bmu test-readonly https://bmu.cspace.berkeley.edu" >&2
+         exit 2 ;;
+    esac
+    py="${BMUT_PYTHON:-$(command -v python3.11 || true)}"
+    [ -n "$py" ] || { echo "./bmu test-readonly needs python3.11 (the repository's Python), or BMUT_PYTHON." >&2; exit 1; }
+    if [ ! -x bmut/.venv/bin/python ]; then
+      "$py" -m venv bmut/.venv
+      bmut/.venv/bin/pip install -q --require-hashes -r bmut/requirements.txt
+    fi
+    rm -rf bmut/.run/failures
+    BMUT_READONLY_URL="$url" exec bmut/.venv/bin/python -m pytest bmut/readonly -p no:cacheprovider "$@" ;;
   help|-h|--help)
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "Unknown command '$cmd'. ./bmu help lists them." >&2; exit 2 ;;
 esac
