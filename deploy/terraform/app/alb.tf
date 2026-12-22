@@ -20,6 +20,7 @@ resource "aws_lb" "main" {
   subnets            = local.lb_subnet_ids
   security_groups    = [aws_security_group.alb.id]
 
+  # The app's --timeout-keep-alive (deploy/Dockerfile) must stay longer than this.
   idle_timeout               = 120
   drop_invalid_header_fields = true
   # HTTP/1.1 only from browsers, as UC Berkeley's Operations asked (18 November 2026): they had turned HTTP/2 off on

@@ -102,6 +102,16 @@ def test_the_load_balancer_checks_a_route_the_app_has():
     assert path == "/api/health" and f'@app.get("{path}")' in Path(appmod.__file__).read_text()
 
 
+def test_the_app_keeps_idle_connections_longer_than_the_load_balancer():
+    """If the app closes an idle connection first, a request the load balancer sends on it at that moment gets a 502
+    (MON-119; Serena's was MON-112)."""
+    command = re.search(r"^CMD (\[.*?\])$", (DEPLOY / "Dockerfile").read_text().replace("\\\n", ""), re.MULTILINE)
+    assert command, "no CMD found in deploy/Dockerfile"
+    arguments = json.loads(command[1])
+    keep_alive = int(arguments[arguments.index("--timeout-keep-alive") + 1])
+    assert keep_alive > _blocks("alb.tf", "resource", "aws_lb")["main"]["idle_timeout"]
+
+
 def test_key_policies_follow_the_design():
     docs = _blocks("kms.tf", "data", "aws_iam_policy_document")
 

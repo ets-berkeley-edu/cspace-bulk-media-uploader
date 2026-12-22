@@ -41,4 +41,7 @@ RUN chmod -R a+rX /app
 USER bmu
 EXPOSE 8000
 # The web app. The worker's task runs: python -m bmu.worker
-CMD ["uvicorn", "bmu.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+# The app keeps an idle connection open longer than the load balancer does (idle_timeout, 120 seconds), so the load
+# balancer closes it first. With uvicorn's own 5 seconds, a request sent just as the app closed could get a 502.
+CMD ["uvicorn", "bmu.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", \
+     "--timeout-keep-alive", "130"]
