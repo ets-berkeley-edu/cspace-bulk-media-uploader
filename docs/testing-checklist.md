@@ -2629,6 +2629,26 @@ deploy waits until they pass.
   confirmation says it created nothing in CollectionSpace. (Passed, 17 December 2026: submitted at 12:13 PM for the
   7:00 PM run, moved back and deleted before it; the job then answers 404, and nothing was created in PAHMA QA.)
 
+## 51. No 502s from idle connections, on ucb-qa, then ucb-prod (not run yet: 10 minutes, then a look a week later; after the next deploy; MON-119)
+
+What it does: the web app now keeps an idle connection from the load balancer open for 130 seconds, longer than the
+load balancer's 120. Before, it closed it after 5, and a request sent at that moment could get a `502`. Only the image's
+start command changes; the Terraform file changes only in a comment. That the app's value stays the longer one is
+*Automated* (`test_the_app_keeps_idle_connections_longer_than_the_load_balancer`).
+
+- [ ] **1. ucb-qa.** Deploy `main` with the pipeline. Expected: the plan replaces only the two task definitions and
+  updates their services, the apply succeeds, and these pass:
+
+  ```bash
+  python3 scripts/smoke_check.py https://bmu-qa.cspace.berkeley.edu --museum pahma
+  ./bmu test-readonly https://bmu-qa.cspace.berkeley.edu
+  ```
+- [ ] **2. ucb-prod**, the same commit, approved by Operations. Expected: the same, with
+  `https://bmu.cspace.berkeley.edu`. Only these read-only checks: never a test job. Note the time.
+- [ ] **3. A week later, production's 502s.** In CloudWatch › Metrics › ApplicationELB › Per AppELB Metrics, choose
+  `HTTPCode_ELB_502_Count` for `bmu-prod`, with the statistic Sum, from the time of step 2. Expected: no data, or none
+  outside a deploy.
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.

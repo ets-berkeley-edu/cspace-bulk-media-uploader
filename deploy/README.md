@@ -249,7 +249,8 @@ ALWAYS_RUN_TIME=true   # optional: queued jobs start at once instead of at PAHMA
 | Simulated CollectionSpace | Only with `SIMULATED_CSPACE=true` (`fakecspace.tf`): the `fakecspace` service, a private DNS namespace `bmu-<env>.internal`, its own security group (port 8180, from the web app's and the worker's groups only) and log group. No task role: it calls no AWS service. |
 
 **The two services**
-- **`web`**: 0.25 vCPU and 1 GB. Runs uvicorn on port 8000 and serves the built Vue app with the API.
+- **`web`**: 0.25 vCPU and 1 GB. Runs uvicorn on port 8000 and serves the built Vue app with the API. It keeps an idle
+  connection open for 130 seconds, longer than the load balancer's 120, so the load balancer always closes it first.
 - **`worker`**: 1 vCPU and 2 GB. Runs `python -m bmu.worker`, one thread per museum. One at a time: the old task
   stops before the new one starts.
 - The sizes are Terraform variables (`web_cpu`, `web_memory`, `worker_cpu`, `worker_memory` in
