@@ -73,7 +73,7 @@ npm run build:demo                          # build with Demo tools
 
 CI (`.github/workflows/ci.yml`) runs `pytest -q`, then `npm run lint`, `typecheck`, `test` and `build`, and a
 `dependencies` job: the requirements files are in step (below) and `pip-audit` finds no known vulnerabilities
-(`backend/pip_audit_check.py`), and a
+but those in `backend/audit-allowlist.json` (`backend/pip_audit_check.py`), and a
 `terraform` job: `terraform fmt -check`, `validate` for the five configurations in `deploy/terraform`, and
 `terraform test` for `registry`, `app`, `ci`, `rehearsal` and `pipeline` (no AWS sign-in; the Terraform version is pinned in the job, and
 the deploy pipeline's buildspecs must pin the same one), and a `bmut` job:
@@ -114,6 +114,9 @@ the version in a comment; Dependabot moves both.
   regenerated files with the change. CI fails if they are out of step.
 - Dependabot (`.github/dependabot.yml`) opens grouped update PRs every Monday for pip, npm, GitHub Actions and the
   base images. Don't merge one with failing CI.
+- `backend/audit-allowlist.json` lists known vulnerabilities allowed for a while, by the same rules as the frontend's
+  list: the check fails on an entry past its review date and on one no longer reported. Add an entry only for a
+  vulnerability with no usable fix, with the reason it can't be reached and a review date a month or so out.
 
 While working, run only the test files a change affects. Run both full suites once before each commit. The `web` and
 `worker` images are built, not mounted: after a backend change, `./bmu down sim` and `./bmu up sim` to see it.

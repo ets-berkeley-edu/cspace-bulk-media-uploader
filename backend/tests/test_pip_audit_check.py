@@ -1,6 +1,8 @@
-"""pip_audit_check.py: pip-audit fails a pull request only for the pinned packages it changes."""
+"""pip_audit_check.py: pip-audit fails a pull request only for the pinned packages it changes, and allows the
+vulnerabilities in audit-allowlist.json until their review date."""
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -61,6 +63,49 @@ def test_a_vulnerability_found_in_both_runs_is_listed_once():
     assert len(pac.check([one, one])[0]) == 1
 
 
+GHSA = "GHSA-aaaa-bbbb-cccc"  # an alias of every vulnerability report() makes
+
+
+def entry(**changes):
+    return {"id": GHSA, "reason": "never called", "review_by": "2027-01-22", **changes}
+
+
+def test_an_allowed_vulnerability_is_matched_by_any_of_its_ids_and_others_still_fail():
+    one = report(("pillow", "13.0.0", [("CVE-2026-1", [])]))
+    other = {"dependencies": [{"name": "idna", "version": "3.0", "vulns": [{"id": "PYSEC-9", "aliases": []}]}]}
+    failures, warnings = pac.check([one, other], allowlist=[entry()])
+    assert failures == ["PYSEC-9 in idna 3.0: fixed in none yet"] and warnings == []
+    assert pac.check_allowlist([one, other], [entry()], "2027-01-22") == ([], [], [entry()])
+
+
+@pytest.mark.parametrize("reports, today, problem", [
+    ([report(("pillow", "13.0.0", [("CVE-2026-1", [])]))], "2027-01-23", "was to be reviewed by 2027-01-22"),
+    ([report()], "2026-12-22", "is no longer reported: remove it"),
+])
+def test_an_overdue_or_unneeded_entry_fails_but_only_warns_where_a_pull_request_does_not_touch_it(
+        reports, today, problem):
+    failures, warnings, _ = pac.check_allowlist(reports, [entry()], today)
+    assert len(failures) == 1 and problem in failures[0] and warnings == []
+    failures, warnings, _ = pac.check_allowlist(reports, [entry()], today, base=[entry()])
+    assert failures == [] and problem in warnings[0]
+    failures, _, _ = pac.check_allowlist(reports, [entry()], today, base=[entry(reason="another")])
+    assert len(failures) == 1  # the pull request changed it
+
+
+@pytest.mark.parametrize("bad", [{"id": "CVE-2026-1"}, {"id": None}, {"reason": ""}, {"review_by": "soon"},
+                                 {"review_by": "2027-02-30"}, {"review_by": None}])
+def test_a_malformed_entry_always_fails(bad):
+    reports = [report(("pillow", "13.0.0", [("CVE-2026-1", [])]))]
+    failures, _, _ = pac.check_allowlist(reports, [entry(**bad)], "2026-12-22", base=[entry(**bad)])
+    assert len(failures) == 1 and "needs a GHSA ID, a reason and review_by" in failures[0]
+
+
+def test_the_committed_allowlist_is_well_formed():
+    allowlist = json.loads((Path(pac.__file__).parent / pac.ALLOWLIST).read_text())
+    found = {"dependencies": [{"name": "x", "version": "1", "vulns": [{"id": e["id"]} for e in allowlist]}]}
+    assert pac.check_allowlist([found], allowlist, "2000-01-01")[0] == []
+
+
 @pytest.fixture
 def run(monkeypatch, tmp_path):
     """main() in a folder of requirements files, with pip-audit and git replaced."""
@@ -70,6 +115,7 @@ def run(monkeypatch, tmp_path):
     head["requirements.txt"] = pins("idna==3.0", "requests==2.1")
     for name, text in head.items():
         (tmp_path / name).write_text(text)
+    (tmp_path / pac.ALLOWLIST).write_text("[]")
     base = {name: pins("idna==3.0") for name in pac.FILES}
     base["requirements.txt"] = pins("idna==3.0", "requests==2.0")
     state = {"report": report(), "base": base}
@@ -108,3 +154,20 @@ def test_main_is_strict_when_the_base_cannot_be_read(run, capsys):
 def test_main_fails_when_pip_audit_fails(run, monkeypatch):
     monkeypatch.setattr(pac, "_audit", lambda files: (None, "pip-audit gave no report"))
     assert run("--changed-since", "HEAD^1") == 1
+
+
+def test_main_allows_a_listed_vulnerability_and_says_so(run, capsys, tmp_path):
+    (tmp_path / pac.ALLOWLIST).write_text(json.dumps([entry(review_by="2999-01-01")]))
+    run.state["report"] = report(("requests", "2.1", [("PYSEC-1", [])]))
+    assert run() == 0
+    assert run("--changed-since", "HEAD^1") == 0  # the pull request that adds the entry
+    out = capsys.readouterr().out
+    assert f"Allowed until 2999-01-01: {GHSA}: never called" in out
+    assert "nothing but the allowed vulnerabilities" in out
+
+
+def test_main_does_not_call_an_entry_unneeded_when_pip_audit_failed(run, capsys, tmp_path, monkeypatch):
+    (tmp_path / pac.ALLOWLIST).write_text(json.dumps([entry(review_by="2999-01-01")]))
+    monkeypatch.setattr(pac, "_audit", lambda files: (None, "pip-audit gave no report"))
+    assert run() == 1
+    assert "no longer reported" not in capsys.readouterr().err
