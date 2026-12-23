@@ -1,15 +1,15 @@
 # The BMU's dependencies (the app and the workers). pin-requirements.sh compiles this into requirements.txt, exact
 # versions with hashes; Dependabot does the same when it moves a version. Change a dependency here, not in
 # pyproject.toml, then run pin-requirements.sh.
-fastapi>=0.168.0
-uvicorn[standard]>=0.57.0
+fastapi>=0.168.3
+uvicorn[standard]>=0.58.0
 httpx>=0.27
-boto3>=1.44.23
+boto3>=1.45.3
 cryptography>=51.0.1
 pydantic-settings>=2.16.4
-pyyaml>=6.0.4
+pyyaml>=6.0.5
 defusedxml>=0.7
-python-multipart>=0.0.34
+python-multipart>=0.0.36
 pillow>=10
 # America/Los_Angeles for the job schedule, also where the OS has no time zone database.
 tzdata>=2026.6
