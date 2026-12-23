@@ -40,6 +40,10 @@ updates:
       # Vuetify 4 is a deliberate upgrade, done on its own branch after the UI review.
       - dependency-name: "vuetify"
         update-types: [version-update:semver-major]
+      # sass-embedded 2 waits until Vite supports it: Vite 8.4.5 accepts only ^1.70.0, so npm ci fails (#257).
+      # Remove this rule when `npm view vite peerDependencies.sass-embedded` includes version 2.
+      - dependency-name: "sass-embedded"
+        update-types: [version-update:semver-major]
       # @types/node follows the Node we run (22, see the docker ignore); move both together.
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
