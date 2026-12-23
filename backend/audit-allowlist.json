@@ -1,0 +1,7 @@
+[
+  {
+    "id": "GHSA-rr9w-vmjp-9cg9",
+    "reason": "pillow 13.0.0 (CVE-2026-137940), no fixed release yet: ImageMath's integer division can crash on a crafted TIFF. The BMU makes thumbnails with open, thumbnail, convert and save (bmu/thumbnails.py), and neither it nor the rest of Pillow uses ImageMath.",
+    "review_by": "2027-01-22"
+  }
+]

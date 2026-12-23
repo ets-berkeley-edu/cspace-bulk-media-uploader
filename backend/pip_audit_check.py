@@ -1,16 +1,20 @@
-"""pip-audit over the pinned requirements files, failing a pull request only for what it changes.
+"""pip-audit over the pinned requirements files, failing a pull request only for what it changes, with a short list of
+known vulnerabilities allowed for a while (audit-allowlist.json).
 
 CI runs this in place of pip-audit (ci.yml's `dependencies` job on every pull request and push, audit.yml every
 Monday). Run on its own (on pushes to main, every Monday, and by hand), it fails on any known vulnerability in a pinned
-package, as plain pip-audit does.
+package that isn't on the list, on an entry past its review date, and on an entry no vulnerability needs any more, so
+the list only ever holds vulnerabilities someone has looked at, and empties itself out as the fixes arrive. It works as
+the frontend's does (frontend/scripts/audit.js).
 
 pip-audit asks a live vulnerability database (PyPI's), which changes without any change here: a newly published
 vulnerability would otherwise fail every open pull request at once. So on a pull request it runs with
 --changed-since <the base commit>, and fails only on a vulnerability in a package whose pinned versions in the four
-requirements files the pull request changes (added, removed or moved to another version), or when pip-audit itself
-fails. A vulnerability in a package it doesn't change is a warning: a ::warning:: line, and in the job's summary. The
-push to main that follows the merge runs the full check, so main still turns red. If the base's requirements files
-can't be read, the whole check is strict. (There is no allowlist, unlike frontend/scripts/audit.js.)
+requirements files the pull request changes (added, removed or moved to another version), on an allowlist entry it adds
+or changes (held to all the rules above), on a malformed entry, or when pip-audit itself fails. Anything else (a
+vulnerability in a package it doesn't change, an entry it doesn't touch that is past its date or no longer reported) is
+a warning: a ::warning:: line, and in the job's summary. The push to main that follows the merge runs the full check,
+so main still turns red. If the base's requirements files can't be read, the whole check is strict.
 
     python pip_audit_check.py                         in backend/, with requirements-tools.txt installed
     python pip_audit_check.py --changed-since HEAD^1  (a pull request's checkout is its merge commit; its first
@@ -18,6 +22,7 @@ can't be read, the whole check is strict. (There is no allowlist, unlike fronten
 """
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -31,7 +36,9 @@ GROUPS = [
     ["requirements-tools.txt"],
 ]
 FILES = [name for group in GROUPS for name in group]
+ALLOWLIST = "audit-allowlist.json"
 
+GHSA = re.compile(r"GHSA(-[0-9a-z]{4}){3}")
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)")
 
 
@@ -57,18 +64,27 @@ def changed_packages(base_texts, head_texts):
     return {name for name in base.keys() | head.keys() if base.get(name) != head.get(name)}
 
 
-def check(reports, changed=None):
+def vulnerability_ids(vuln):
+    """All the IDs a vulnerability goes by: pip-audit reports it under a PYSEC, CVE or GHSA ID, with the others as
+    aliases."""
+    return {vuln["id"], *vuln.get("aliases", [])}
+
+
+def check(reports, changed=None, allowlist=()):
     """What fails the check and what is only a warning, from pip-audit's JSON reports (one per run).
 
-    Without `changed`, every vulnerability fails. With changed (the packages a pull request changes), a vulnerability in
-    a package it doesn't change is a warning instead.
+    Without `changed`, every vulnerability not on the allowlist fails. With changed (the packages a pull request
+    changes), a vulnerability in a package it doesn't change is a warning instead.
     """
+    listed = {entry.get("id") for entry in allowlist}
     failures, warnings = [], []
     seen = set()
     for report in reports:
         for dependency in report.get("dependencies", []):
             name = canonical(dependency["name"])
             for vuln in dependency.get("vulns", []):
+                if vulnerability_ids(vuln) & listed:
+                    continue
                 key = (name, dependency["version"], vuln["id"])
                 if key in seen:
                     continue
@@ -84,6 +100,45 @@ def check(reports, changed=None):
                 else:
                     warnings.append(f"{problem} (in a package this pull request doesn't change)")
     return failures, warnings
+
+
+def check_allowlist(reports, allowlist, today, base=None):
+    """What the allowlist's own entries fail, what they only warn of, and the entries in use. Today is YYYY-MM-DD.
+
+    A malformed entry always fails. An entry past its review date, or for a vulnerability the reports no longer have,
+    fails too; with base (the list as it was at a pull request's base), only if the pull request adds or changes the
+    entry, and is a warning otherwise.
+    """
+    found = set()
+    for report in reports:
+        for dependency in report.get("dependencies", []):
+            for vuln in dependency.get("vulns", []):
+                found |= vulnerability_ids(vuln)
+    failures, warnings, in_use = [], [], []
+    for entry in allowlist:
+        if not (GHSA.fullmatch(str(entry.get("id"))) and entry.get("reason") and _is_date(entry.get("review_by"))):
+            failures.append(f"{ALLOWLIST}: {entry.get('id')!r} needs a GHSA ID, a reason and review_by (YYYY-MM-DD)")
+            continue
+        if entry["id"] in found:
+            in_use.append(entry)
+        if entry["review_by"] < today:
+            problem = f"{ALLOWLIST}: {entry['id']} was to be reviewed by {entry['review_by']}: is a fix out yet?"
+        elif entry["id"] not in found:
+            problem = f"{ALLOWLIST}: {entry['id']} is no longer reported: remove it"
+        else:
+            continue
+        if base is None or entry not in base:
+            failures.append(problem)
+        else:
+            warnings.append(f"{problem} (an entry this pull request doesn't change)")
+    return failures, warnings, in_use
+
+
+def _is_date(text):
+    try:
+        return datetime.date.fromisoformat(text).isoformat() == text
+    except (TypeError, ValueError):
+        return False
 
 
 def _at_commit(ref, path):
@@ -109,7 +164,9 @@ def main(argv=None):
     parser.add_argument("--changed-since", metavar="REF", help="fail only for packages changed since this git ref")
     args = parser.parse_args(argv)
 
-    notes, changed = [], None
+    with open(ALLOWLIST, encoding="utf-8") as f:
+        allowlist = json.load(f)
+    notes, changed, base_allowlist = [], None, None
     if args.changed_since:
         base = [_at_commit(args.changed_since, name) for name in FILES]
         if all(text is not None for text in base):
@@ -118,6 +175,7 @@ def main(argv=None):
                 with open(name, encoding="utf-8") as f:
                     heads.append(f.read())
             changed = changed_packages(base, heads)
+            base_allowlist = json.loads(_at_commit(args.changed_since, ALLOWLIST) or "[]")
             listed = f" ({', '.join(sorted(changed))})" if changed else ""
             notes.append(f"Compared with {args.changed_since}: {len(changed)} pinned package(s) changed{listed}.")
         else:
@@ -131,11 +189,19 @@ def main(argv=None):
             failures.append(error)
         else:
             reports.append(report)
-    found, warnings = check(reports, changed)
+    found, warnings = check(reports, changed, allowlist)
+    in_use = []
+    if not failures:  # without every report, an entry's vulnerability could be missing only from what wasn't read
+        today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        entry_failures, entry_warnings, in_use = check_allowlist(reports, allowlist, today, base_allowlist)
+        found += entry_failures
+        warnings += entry_warnings
     failures += found
 
     for note in notes:
         print(note)
+    for entry in in_use:
+        print(f"Allowed until {entry['review_by']}: {entry['id']}: {entry['reason']}")
     for warning in warnings:
         print(f"::warning::{warning}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -147,7 +213,7 @@ def main(argv=None):
             if failures:
                 f.write(f"Fails the check:\n\n{listed(failures)}\n")
             if warnings:
-                f.write("To fix on main, or in the pull request that changes them (they don't fail this one):\n\n"
+                f.write("To fix on main, or in the pull request that touches them (they don't fail this one):\n\n"
                         f"{listed(warnings)}\n")
     if failures:
         print("\n".join(failures), file=sys.stderr)
@@ -155,7 +221,7 @@ def main(argv=None):
     if warnings:
         print(f"pip-audit: nothing this pull request changes, but {len(warnings)} warning(s) above to fix on main.")
     else:
-        print("pip-audit: no known vulnerabilities.")
+        print(f"pip-audit: {'nothing but the allowed vulnerabilities' if in_use else 'no known vulnerabilities'}.")
     return 0
 
 
