@@ -130,6 +130,11 @@ run "passwords_are_not_backed_up_and_demo_is_off" {
     condition     = local.app_environment["BMU_DEMO"] == "false" && local.app_environment["BMU_CRYPTO_MODE"] == "kms" && local.app_environment["BMU_COOKIE_SECURE"] == "true"
     error_message = "In AWS: Demo tools off, KMS encryption, secure cookies."
   }
+
+  assert {
+    condition     = local.app_environment["BMU_BUILD"] == "abc1234"
+    error_message = "The build shown in the header is the image's tag."
+  }
 }
 
 run "each_museum_has_its_reader_secret_staging_key_and_prefixes" {

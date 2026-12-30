@@ -316,7 +316,9 @@ that simulator, since a reset would empty Serena's records too: stop it (`docker
 and start `./bmu up shared` again for a fresh one. `./bmu down shared` leaves it running, for Serena.
 Plain `docker compose up` still starts the simulator environment as before; the ports, label and cookie name are
 variables in `docker-compose.yml` (`BMU_UI_PORT`, `BMU_API_PORT`, `BMU_S3_PORT`, `BMU_DYNAMODB_PORT`, `BMU_SIM_PORT`,
-`BMU_ENV_LABEL`, `BMU_COOKIE_NAME`) with the simulator's values as defaults.
+`BMU_ENV_LABEL`, `BMU_COOKIE_NAME`) with the simulator's values as defaults. The label in the app's header and on the
+sign-in page ends with the build, so it's clear which code is running: `./bmu` sets `BMU_BUILD` to the clone's branch
+and commit, with "+ local changes" when some aren't committed; in AWS it is the image's tag, which starts with the commit.
 
 The UI mockup in `docs/mockup/` is kept in step with the prototype: the same layout and functionality, not the same
 look (it is plain HTML and doesn't use Vuetify). A change to what a screen shows or does is made in both. This file is the only

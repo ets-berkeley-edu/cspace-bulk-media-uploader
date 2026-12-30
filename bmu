@@ -75,6 +75,12 @@ env_settings() {
     *) echo "Unknown environment '$1': use sim, qa or shared." >&2; exit 2 ;;
   esac
 }
+# The code a local stack is built from (branch, commit, uncommitted changes), shown beside the label in the app.
+set_build() {
+  BMU_BUILD="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown) @ $(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  [ -z "$(git status --porcelain 2>/dev/null)" ] || BMU_BUILD="$BMU_BUILD + local changes"
+  export BMU_BUILD
+}
 # Stopping the test stack, or reading its logs, starts nothing, but Compose still wants every variable
 # docker-compose.yml names. The stack's keys were ./bmu test's own and are gone by then, so placeholders stand in
 # (only where none are set; they never reach a container that starts).
@@ -126,6 +132,8 @@ case "$cmd" in
     env_settings "$env"
     [ -f .env ] || { echo "No .env yet: cp .env.example .env and put in the two keys (see README, Run it locally)." >&2; exit 1; }
     [ "$env" = shared ] && start_shared_sim
+    set_build
+    echo "Building from $BMU_BUILD"
     compose "$env" up -d --build
     port="$(ui_port "$env")"
     printf 'Waiting for http://localhost:%s ' "$port"
@@ -133,7 +141,7 @@ case "$cmd" in
       if curl -fs -o /dev/null "http://localhost:$port/"; then echo; break; fi
       printf '.'; sleep 2
     done
-    echo "$BMU_ENV_LABEL is up: http://localhost:$port   (./bmu open $env)"
+    echo "$BMU_ENV_LABEL ($BMU_BUILD) is up: http://localhost:$port   (./bmu open $env)"
     [ "$env" = qa ] && echo "Careful: jobs run here create real records in $QA_CSPACE_URL, and they stay."
     [ "$env" = shared ] && echo "Its records are in the shared simulator (http://localhost:$SHARED_SIM_PORT), for Serena too (./serena up shared)."
     exit 0 ;;
@@ -186,7 +194,8 @@ case "$cmd" in
     # Throwaway keys: the test stack holds only the simulator's synthetic accounts, and is never kept.
     BMU_SESSION_KEY_B64="$(openssl rand -base64 32)"; BMU_JOB_KEY_B64="$(openssl rand -base64 32)"
     export BMU_SESSION_KEY_B64 BMU_JOB_KEY_B64
-    echo "Starting the test stack afresh"
+    set_build
+    echo "Starting the test stack afresh ($BMU_BUILD)"
     compose test down >/dev/null 2>&1 || true
     compose test up -d --build
     port="$(ui_port test)"

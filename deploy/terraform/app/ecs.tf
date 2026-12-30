@@ -13,12 +13,16 @@ resource "aws_ecs_cluster" "main" {
 }
 
 locals {
+  # The image's tag names the commit it was built from (deploy/aws.sh): shown beside the environment's label.
+  image_tag = reverse(split(":", var.image_uri))[0]
+
   # The app's settings (backend/bmu/config.py); backend/tests/test_deploy.py checks that each one exists.
   app_environment = {
     # The museums and their servers (design: One deployment for several museums), as JSON objects.
     BMU_TENANTS            = jsonencode(var.tenants)
     BMU_CSPACE_SIMULATED   = tostring(var.simulated_cspace)
     BMU_ENV_LABEL          = var.env_label
+    BMU_BUILD              = local.image_tag
     BMU_AWS_REGION         = var.region
     BMU_TABLE_PREFIX       = local.name
     BMU_S3_BUCKET          = aws_s3_bucket.staging.id

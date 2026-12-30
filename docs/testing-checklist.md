@@ -25,7 +25,7 @@ Start with `./bmu up sim`, open http://localhost:5173.
 - [ ] *Automated:* `test_sign_in_returns_to_the_page_asked_for`. Signed out, open http://localhost:5173/queue directly. Expect the sign-in page; after signing in, expect the Job queue tab, not Create / edit job.
 - [ ] *Automated:* `test_a_wrong_password`. Sign in with a wrong password. Expect the reason in red under the fields, the password field emptied, and the username kept.
 - [ ] *Automated:* `test_empty_fields_ask_without_a_request`. Click Sign in with both fields empty. Expect "Enter your CollectionSpace username and password." and no request to the server.
-- [ ] *Automated:* `test_the_environment_label`. The environment label ("Local · simulated CollectionSpace") shows above the sign-in card and in the app bar.
+- [ ] *Automated:* `test_the_environment_label`. The environment label ("Local · simulated CollectionSpace"), followed by the branch and commit the stack was built from ("· main @ 1a2b3c4"), shows above the sign-in card and in the app bar.
 
 **Tabs as pages**
 
@@ -359,7 +359,7 @@ Branch `feature/simulated-cspace`. Claude ran the backend suite and `deploy/aws.
 - [ ] Create `deploy/environments/sim.conf` by copying `personal-dev.conf` (don't commit it), and `deploy/environments/sim.local.conf` with `BMU_ENV_NAME=sim`, `SIMULATED_CSPACE=true` and `ALWAYS_RUN_TIME=true`.
 - [ ] `./bmu aws deploy --env sim`: answer the account question; there's no "is it yours?" question (no `sim` state yet). Two images build (`deploy/Dockerfile`, then `deploy/fakecspace.Dockerfile`), tagged `-dirty` because `sim.conf` isn't committed; the plan creates the `fakecspace` service, the namespace `bmu-sim.internal`, its security group and log group; after the apply, "The read-only account for interns' checks is the simulator's bmureader." and "It uses the simulated CollectionSpace".
 - [ ] `./bmu aws status --env sim`: `web`, `worker` and `fakecspace` each "running 1 of 1"; "pahma: the simulated CollectionSpace"; its read-only account "set".
-- [ ] Open the address. The label reads "AWS · sim · simulated CollectionSpace", without the warning colour of a real CollectionSpace. Sign in as `admin` / `admin`.
+- [ ] Open the address. The label reads "AWS · sim · simulated CollectionSpace", followed by the image's tag, without the warning colour of a real CollectionSpace. Sign in as `admin` / `admin`.
 - [ ] Add two files, submit, and let the job run (it starts at once with `ALWAYS_RUN_TIME`). Finished jobs shows it completed, with CSIDs. Watch `./bmu aws logs web --env sim`, `logs worker` and `logs fakecspace` for errors and `AccessDenied`.
 - [ ] Sign in as `intern` / `intern` and open a draft: the languages list loads (the reader account works).
 - [ ] `./bmu aws reader-secret --env sim` is refused ("uses the simulated CollectionSpace").
@@ -447,7 +447,7 @@ Branch `feature/ucjeps-tenant`. UCJEPS's configuration (`backend/bmu/tenants/ucj
 
 **Locally against UCJEPS QA**
 
-- [ ] `./bmu down qa`, then `BMU_QA_TENANT=ucjeps BMU_ALWAYS_RUN_TIME=true ./bmu up qa`. The label reads "Local · UCJEPS QA"; sign in with your UCJEPS QA account; the header shows UCJEPS.
+- [ ] `./bmu down qa`, then `BMU_QA_TENANT=ucjeps BMU_ALWAYS_RUN_TIME=true ./bmu up qa`. The label reads "Local · UCJEPS QA" and the branch and commit; sign in with your UCJEPS QA account; the header shows UCJEPS.
 - [ ] Add files named after real specimens (`UC1107670.jpg`, `UC1107670_detail.jpg`): the object number is `UC1107670` for both. A name with a space shows "Fix filename".
 - [ ] Handling offers Link to existing object, Create new object + link, Media only (no object) and Slide (no object). Slide fills the type Slide (Photograph), the copyright statement and the contributor University and Jepson Herbaria Image Collection, all marked as presets. The media type list is UCJEPS's (digital image, illustration, scanned photograph, slide (photograph) among them).
 - [ ] Mark one document Restricted, then submit and let the job run. In UCJEPS's UI, the Media records have Post to public = yes, except the restricted one (no); each is linked to its specimen (Link) or has none (Slide); nothing is reported as an error.
@@ -602,7 +602,7 @@ Branch `feature/shared-simulator`. `./bmu up shared` uses the simulator shared w
 of its own. Serena's side is its testing checklist section 53. Start with `docker compose -p fakecspace-shared down`.
 
 - [ ] **1. It starts the simulator.** `./bmu up shared` says "Starting the shared simulator from ../cspace-fakecspace",
-  then the BMU is up at http://localhost:5673 with the label "Local · simulator shared with Serena". `./bmu status`
+  then the BMU is up at http://localhost:5673 with the label "Local · simulator shared with Serena" and the branch and commit. `./bmu status`
   lists `shared`.
 - [ ] **2. Seeded.** Demo tools' sample objects list the 18 Objects. `./bmu up shared` again says the simulator is
   already running, and the objects are still 14 (not 28).

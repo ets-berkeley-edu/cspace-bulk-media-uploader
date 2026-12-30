@@ -26,7 +26,7 @@ const schedule = {days: [1, 2, 3, 4, 5, 6, 7], start: '19:00', end: '', timezone
 type Reply = unknown | {status: number, body: unknown}
 let calls: {url: string, method: string, body?: string}[] = []
 let signedIn: Me | null = null
-let env: {label: string, realCollectionSpace: boolean, tenants?: {key: string, name: string}[]} =
+let env: {label: string, build?: string, realCollectionSpace: boolean, tenants?: {key: string, name: string}[]} =
   {label: 'Local · simulated CollectionSpace', realCollectionSpace: false}
 
 /** A stand-in BMU API. routes answers first; then sign-in, the environment and empty lists. */
@@ -212,6 +212,15 @@ describe('the environment label', () => {
     expect(chip.classes()).not.toContain('bg-warning')
     expect(chip.attributes('title')).toContain('nothing reaches a real server')
     expect(document.title).toBe('Drafts | BMU · Local · simulated CollectionSpace')
+    w.unmount()
+  })
+
+  it('ends with the build, which the browser title leaves out', async () => {
+    env = {label: 'AWS · UC Berkeley production', build: '1d9fd193474e', realCollectionSpace: true}
+    stubApi()
+    const w = await mountApp('/drafts')
+    expect(w.find('#app-bar #environment-label').text()).toBe('AWS · UC Berkeley production · 1d9fd193474e')
+    expect(document.title).toBe('Drafts | BMU · AWS · UC Berkeley production')
     w.unmount()
   })
 

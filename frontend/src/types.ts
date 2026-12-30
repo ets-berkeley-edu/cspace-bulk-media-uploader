@@ -322,6 +322,8 @@ export interface ScreenReaderAlert {
 /** Which environment this is (local with the simulator, local against PAHMA QA, AWS): GET /api/env. */
 export interface BmuConfig {
   label: string
+  // The code it runs: in AWS the image's tag (the commit), locally the branch and commit; empty or absent: not shown
+  build?: string
   realCollectionSpace: boolean
   // The museums the BMU serves, for the sign-in page's choice (design: One deployment for several museums)
   tenants: Museum[]
