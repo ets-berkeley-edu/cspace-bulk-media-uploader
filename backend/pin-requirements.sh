@@ -26,8 +26,8 @@ options=(--quiet --generate-hashes --allow-unsafe --strip-extras)
 pip-compile "${options[@]}" "$@" -o requirements.txt requirements.in
 # The simulated CollectionSpace (the fakecspace package) for its own image and the tests: constrained to the app's pins.
 pip-compile "${options[@]}" "$@" -o requirements-sim.txt requirements-sim.in
-# The tests: the app's pins (requirements-dev.in constrains to requirements.txt) plus pytest, moto, python-hcl2 and the
-# simulator.
+# The tests: the app's pins (requirements-dev.in constrains to requirements.txt) plus pytest, pytest-xdist, moto,
+# python-hcl2 and the simulator.
 pip-compile "${options[@]}" "$@" -o requirements-dev.txt requirements-dev.in
 # pip-tools and pip-audit, in their own file so they never change the app's or the tests' versions.
 pip-compile "${options[@]}" "$@" -o requirements-tools.txt requirements-tools.in

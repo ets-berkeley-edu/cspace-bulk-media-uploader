@@ -328,7 +328,7 @@ copy: the hosted copy that used to be republished from it is no longer kept up t
 
 ```sh
 cd backend && python3.11 -m venv .venv && . .venv/bin/activate \
-  && pip install --require-hashes -r requirements-dev.txt && pip install --no-deps --no-build-isolation -e . && pytest
+  && pip install --require-hashes -r requirements-dev.txt && pip install --no-deps --no-build-isolation -e . && pytest -n auto
 cd frontend && npm ci && npm run lint && npm test && npm run typecheck && npm run build
 ```
 

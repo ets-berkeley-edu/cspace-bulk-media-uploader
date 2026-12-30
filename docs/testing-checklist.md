@@ -14,7 +14,7 @@ Already done on October 3: a quick look at `./bmu up sim`, and browser uploads c
 
 Not run for parts 1 or 2. The only backend change was the license line in `backend/pyproject.toml`.
 
-- [ ] On `main`, run the full backend suite: `cd backend && pytest -q`. Expect every test to pass (328 on October 3).
+- [ ] On `main`, run the full backend suite: `cd backend && pytest -q -n auto`. Expect every test to pass (328 on October 3).
 
 ## 2. The new frame, in `./bmu up sim` (15 minutes)
 
