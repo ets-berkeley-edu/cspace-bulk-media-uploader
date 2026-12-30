@@ -85,9 +85,8 @@ def test_edit_each_kind_of_field_and_reload(admin: WebDriver, base_url: str) -> 
 def pick_term(editor: EditorPage, field: str, typed: str, term: str, keys: bool) -> None:
     """Types the start of a term in the document's authority field and picks it from the list: with the arrow keys
     and Enter, or with the mouse."""
-    locator, first = editor.field(1, field), editor.field(1, f"{field}-option-0")
-    editor.type(locator, typed)
-    editor.wait_for_text(first, term, timeout=20)  # after the tenant's find delay
+    locator = editor.field(1, field)
+    first = editor.find_term(1, field, typed, term)
     if keys:
         editor.saving(lambda: editor.wait_for(locator).send_keys(Keys.ARROW_DOWN, Keys.ENTER))
     else:

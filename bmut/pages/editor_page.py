@@ -193,6 +193,23 @@ class EditorPage(Page):
 
         self.saving(change)
 
+    def find_term(self, n: int, name: str, typed: str, term: str) -> Locator:
+        """Types the start of a term in the document's authority field (creator, contributor…) and waits until the
+        list's first entry is the term; returns that entry, to pick. The page puts the focus on its heading half a
+        second after it opens, and an authority field that loses the focus drops what was typed and not picked: if
+        that happens, it is typed again (as Page.type does). The list comes a second after the typing (the tenant's
+        find delay), so by then the focus has moved for the last time."""
+        field, first = self.field(n, name), self.field(n, f"{name}-option-0")
+        self.type(field, typed)
+
+        def listed(driver: WebDriver) -> bool:
+            if self.value_of(field) != typed:
+                self.type(field, typed)
+            return any(term in e.text for e in driver.find_elements(*first))
+
+        self.wait_until(listed, timeout=20)
+        return first
+
     def choose(self, locator: Locator, label: str) -> None:
         """Picks an option of a native list by its text, and waits for the change to be saved."""
         self.saving(lambda: Select(self.wait_for(locator)).select_by_visible_text(label))

@@ -6,7 +6,7 @@ from __future__ import annotations
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from .layout_page import LayoutPage
-from .page import Locator, Page, by_id
+from .page import POLL_RELOADING, Locator, Page, by_id
 
 
 class JobsPage(Page):
@@ -78,5 +78,5 @@ class JobsPage(Page):
             layout.wait_for_page("Finished jobs")
             return bool(driver.find_elements(*self.outcome(job_id)))
 
-        self.wait_until(finished, timeout=timeout)
+        self.wait_until(finished, timeout=timeout, every=POLL_RELOADING)
         return self.text_of(self.outcome(job_id))

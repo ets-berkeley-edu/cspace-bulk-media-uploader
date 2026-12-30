@@ -14,6 +14,7 @@ x-bmu-env: &bmu-env
   BMU_CREATE_TABLES: "true"
   BMU_COOKIE_SECURE: "false"                       # local http only
   BMU_ALWAYS_RUN_TIME: ${BMU_ALWAYS_RUN_TIME:-false} # true: every moment is run time (queued jobs start at once)
+  BMU_WORKER_POLL_SECONDS: ${BMU_WORKER_POLL_SECONDS:-2}   # how often an idle worker looks for a job (config.py)
   BMU_DEMO: ${BMU_DEMO:-true}                      # Demo tools pane's endpoints (local stack only; never in production)
   BMU_ENV_LABEL: ${BMU_ENV_LABEL:-Local · simulated CollectionSpace}   # shown on the sign-in page and in the header
   BMU_COOKIE_NAME: ${BMU_COOKIE_NAME:-bmu_session} # differs per environment, so two on localhost keep separate sign-ins
