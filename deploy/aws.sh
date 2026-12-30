@@ -100,7 +100,7 @@ load_env() {
   URL_FILE="$ENV_DIR/$ENV.url"
   [ -f "$CONF" ] || die "No settings for environment '$ENV' ($CONF). Environments: $(ls "$ENV_DIR" | sed -n 's/\.conf$//p' | grep -v '\.local$' | tr '\n' ' ')"
   ACCOUNT_ID="" ALLOWED_CIDRS="" SIMULATED_CSPACE="" ENV_LABEL="" CSPACE_TENANTS="" TENANT="" CSPACE_URL=""
-  WAF_ENABLED="" ORIGIN_DOMAIN="" ORIGIN_CERTIFICATE_ARN="" FRONT_DOOR="" DOMAIN_NAME="" PROTECT_DATA="" ALWAYS_RUN_TIME="" AUDIT_OBJECT_LOCK="" AUDIT_TRAIL=""
+  WAF_ENABLED="" ORIGIN_DOMAIN="" ORIGIN_CERTIFICATE_ARN="" FRONT_DOOR="" DOMAIN_NAME="" PROTECT_DATA="" ALWAYS_RUN_TIME="" AUDIT_OBJECT_LOCK="" AUDIT_TRAIL="" ALERT_EMAIL=""
   REQUIRE_CLEAN="" WAF_MANAGED_RULES="" SETTINGS="" ALLOW_SELF_REVIEW="" REAL_DATA_ACCOUNT="" RUNNING="" PREPRODUCTION="" ROLE_BOUNDARY=""
   VPC_ID="" APP_SUBNET_IDS="" LB_SUBNET_IDS="" CREATE_GATEWAY_ENDPOINTS="" REHEARSAL="" ADMIN_PROFILE="" SETTINGS_PROFILE=""
   CERTIFICATE_ARN=""   # a setting (D310 in Serena): Operations' certificate; empty: load_certificate reads ../registry's
@@ -153,6 +153,10 @@ load_env() {
     die "AUDIT_OBJECT_LOCK=true needs PROTECT_DATA=true ($CONF, $LOCAL): a bucket holding locked audit files can't be emptied by destroy."
   # The BMU's own CloudTrail trail of writes to the audit table and files (deploy/terraform/app/trail.tf).
   case "${AUDIT_TRAIL:=false}" in true|false) ;; *) die "AUDIT_TRAIL must be true or false ($CONF, $LOCAL)." ;; esac
+  # Where the alarms are emailed (deploy/terraform/app/alerts.tf); empty: no alarms. An address is personal data, so
+  # never in the committed file.
+  ! grep -Eq '^[[:space:]]*ALERT_EMAIL=' "$CONF" || die "Put ALERT_EMAIL in SSM or $LOCAL, which isn't committed, not in $CONF."
+  [ -z "$ALERT_EMAIL" ] || is_email "$ALERT_EMAIL" || die "ALERT_EMAIL must be one email address ($(settings_path) or $LOCAL)."
   if [ "$SIMULATED_CSPACE" = true ]; then
     [ "${PROTECT_DATA:-false}" != true ] ||
       die "SIMULATED_CSPACE=true can't be used with PROTECT_DATA=true: the simulator's data is lost on every restart, and its accounts' passwords are public."
@@ -304,7 +308,8 @@ save_local() {  # save_local KEY VALUE: set one setting in the environment's .lo
 # settings are still one parameter each (before the document) is read as before; settings migrate moves it.
 SSM_SETTINGS="ACCOUNT_ID ALLOWED_CIDRS SIMULATED_CSPACE ENV_LABEL CSPACE_TENANTS TENANT CSPACE_URL WAF_ENABLED
   ORIGIN_DOMAIN ORIGIN_CERTIFICATE_ARN FRONT_DOOR DOMAIN_NAME PROTECT_DATA ALWAYS_RUN_TIME WAF_MANAGED_RULES VPC_ID
-  APP_SUBNET_IDS LB_SUBNET_IDS CREATE_GATEWAY_ENDPOINTS REHEARSAL AUDIT_OBJECT_LOCK AUDIT_TRAIL CERTIFICATE_ARN"
+  APP_SUBNET_IDS LB_SUBNET_IDS CREATE_GATEWAY_ENDPOINTS REHEARSAL AUDIT_OBJECT_LOCK AUDIT_TRAIL CERTIFICATE_ARN
+  ALERT_EMAIL"
 # Always from the files: what says how to reach the account, SETTINGS itself, and REQUIRE_CLEAN, a rule about the
 # checkout a deploy is run from, which belongs with the committed code.
 FILE_SETTINGS="AWS_PROFILE AWS_REGION BMU_ENV_NAME ADMIN_PROFILE SETTINGS_PROFILE SETTINGS REQUIRE_CLEAN ALLOW_SELF_REVIEW PREPRODUCTION
@@ -317,6 +322,8 @@ PIPELINE_SETTINGS="REAL_DATA_ACCOUNT RUNNING"
 is_ssm_setting() { case " $(echo $SSM_SETTINGS) " in *" $1 "*) true ;; *) false ;; esac; }
 is_pipeline_setting() { case " $PIPELINE_SETTINGS " in *" $1 "*) true ;; *) false ;; esac; }
 settings_path() { echo "/$NAME/settings"; }
+# One address, as Terraform checks it too (variables.tf, alert_email).
+is_email() { [[ "$1" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; }
 # Who writes the settings: SETTINGS_PROFILE where the environment has one (a role that can write only its settings),
 # else the account's administrator. settings delete is always the administrator's.
 settings_writer() {
@@ -677,6 +684,7 @@ settings_set() {  # settings_set SETTING VALUE
       case "$value" in true|false|"") ;; *) die "$key must be true or false." ;; esac ;;
     FRONT_DOOR:*) case "$value" in cloudfront|alb|"") ;; *) die "FRONT_DOOR must be cloudfront or alb." ;; esac ;;
     WAF_MANAGED_RULES:*) case "$value" in count|block|"") ;; *) die "WAF_MANAGED_RULES must be count or block." ;; esac ;;
+    ALERT_EMAIL:?*) is_email "$value" || die "ALERT_EMAIL must be one email address." ;;
     CERTIFICATE_ARN:*) case "$value" in arn:aws:acm:*:*:certificate/*|"") ;;
       *) die "CERTIFICATE_ARN must be a certificate's ARN in ACM (arn:aws:acm:<region>:<account>:certificate/<id>)." ;; esac ;;
   esac
@@ -952,7 +960,7 @@ app_vars() {  # app_vars IMAGE RUNNING [SIMULATOR-IMAGE]
     -var "account_id=$ACCOUNT_ID" -var "region=$AWS_REGION" -var "env_name=$BMU_ENV_NAME" -var "image_uri=$1" -var "running=$2"
     -var "allowed_cidrs=$(cidr_list)" -var "tenants=$(tenants_var)"
     -var "env_label=$ENV_LABEL" -var "always_run_time=$ALWAYS_RUN_TIME" -var "protect_data=${PROTECT_DATA:-false}"
-    -var "audit_object_lock=$AUDIT_OBJECT_LOCK" -var "audit_trail=$AUDIT_TRAIL" -var "role_boundary=$ROLE_BOUNDARY"
+    -var "audit_object_lock=$AUDIT_OBJECT_LOCK" -var "audit_trail=$AUDIT_TRAIL" -var "alert_email=$ALERT_EMAIL" -var "role_boundary=$ROLE_BOUNDARY"
     -var "simulated_cspace=$SIMULATED_CSPACE" -var "fakecspace_image_uri=${3:-}"
     -var "waf_enabled=$WAF_ENABLED" -var "origin_domain=$ORIGIN_DOMAIN" -var "origin_certificate_arn=$ORIGIN_CERTIFICATE_ARN"
     -var "vpc_id=$VPC_ID" -var "app_subnet_ids=$(cidr_list "$APP_SUBNET_IDS")" -var "lb_subnet_ids=$(cidr_list "$LB_SUBNET_IDS")"
@@ -1327,6 +1335,17 @@ reapply() {  # reapply RUNNING
   tf app apply -input=false $(approve) "${TF_VARS[@]}"
 }
 
+# Prints the state of the deployed alert address's subscription: confirmed, pending, missing, unknown, or none (no
+# alarms). Only that address's: after ALERT_EMAIL changes, the old one can stay on the topic, pending, for days.
+alert_subscription() {
+  local topic email arn
+  topic="$(applied alert_topic_arn)" email="$(applied alert_email)"
+  [ -n "$topic" ] && [ -n "$email" ] || { echo none; return 0; }
+  arn="$(aws_ sns list-subscriptions-by-topic --topic-arn "$topic" \
+    --query "Subscriptions[?Endpoint=='$email'].SubscriptionArn | [0]" --output text 2>/dev/null)" || { echo unknown; return 0; }
+  case "$arn" in arn:*) echo confirmed ;; PendingConfirmation) echo pending ;; *) echo missing ;; esac
+}
+
 status() {
   look
   local url
@@ -1353,6 +1372,13 @@ status() {
   { aws_ ecs describe-services --cluster "$NAME" --services $services \
       --query "services[].[serviceName, join('', ['running ', to_string(runningCount), ' of ', to_string(desiredCount)])]" --output text 2>/dev/null || true; } |
   while IFS="$(printf '\t')" read -r name counts; do echo "  $name: $counts"; done
+  case "$(alert_subscription)" in
+    confirmed) echo "Alarms: emailed to $(applied alert_email)" ;;
+    pending) echo "Alarms: NOT CONFIRMED: $(applied alert_email) gets nothing until the link in AWS's email is opened" ;;
+    missing) echo "Alarms: NO SUBSCRIPTION: $(applied alert_email) unsubscribed, or never opened the link in time" ;;
+    unknown) echo "Alarms: couldn't read the alert topic's subscriptions" ;;
+    *) echo "Alarms: none (ALERT_EMAIL isn't set)" ;;
+  esac
   echo "Allowed addresses: $ALLOWED_CIDRS"
   local deployed museum
   deployed="$(applied museums)"   # what was deployed; the settings may have changed since

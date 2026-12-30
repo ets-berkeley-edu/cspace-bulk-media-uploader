@@ -2653,6 +2653,29 @@ start command changes; the Terraform file changes only in a comment. That the ap
   `HTTPCode_ELB_502_Count` for `bmu-prod`, with the statistic Sum, from the time of step 2 (23 December 2026,
   11:46 AM Pacific). Expected: no data, or none outside a deploy.
 
+## 52. The alarms, on ucb-qa, then ucb-prod (not started: waits for Operations' policy change; about 30 minutes; MON-154)
+
+What it does: four alarms email one address when the web app or the worker is down, a job's run fails, or CollectionSpace
+refuses an account (design: Deploys, Alarms). *Automated*: which runs and refusals count, the log lines against the
+alarms' own patterns, that no line names a person or file, the policy's limits, and what `./bmu aws status` says
+(`backend/tests/test_alarms.py`, `terraform test`). By hand: that AWS accepts it and the emails arrive.
+
+- [ ] **1. Before anything else, a deploy without `ALERT_EMAIL`.** Expected: the plan has no alarm, topic or key, only
+  the new image's task definitions and services; `./bmu aws status` says "Alarms: none".
+- [ ] **2. Turn them on in ucb-qa**, once Operations has attached the new parts 2 and 3 to QA's deployer and the pipeline
+  root has been applied again (deploy/README.md, `ALERT_EMAIL`). Expected: the plan adds the topic, its key, alias and
+  subscription, 4 alarms and 3 log metric filters, and changes nothing else; the apply succeeds.
+- [ ] **3. Confirm the address.** `./bmu aws status` first says NOT CONFIRMED; open the link in AWS's email. Expected:
+  status then says "Alarms: emailed to" the address.
+- [ ] **4. Each alarm's email.** Set each of the four off by hand (deploy/README.md, `ALERT_EMAIL`). Expected: one email
+  each, whose description says what to do; the two "down" alarms email again when they clear, within minutes.
+- [ ] **5. A real failed run.** In ucb-qa, submit a one-document test job and deploy, or stop the worker's task, while it
+  runs. Expected: the job is Failed ("worker stopped") and *run-failed* emails within about 10 minutes;
+  *cspace-refused* doesn't.
+- [ ] **6. Pause and resume ucb-qa.** Expected: no email while it is paused.
+- [ ] **7. ucb-prod**, with production's own policy parts: steps 2 to 4 only. Never a test job there, and never stop its
+  worker.
+
 ## Not tests, but still open
 
 - The design doc's Open questions and findings, in particular its "Blocking production" and "Before going live" items.

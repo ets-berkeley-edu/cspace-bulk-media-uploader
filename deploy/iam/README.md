@@ -108,8 +108,9 @@ From Serena's stage 2 deployer policy (`ets-berkeley-edu/cspace-media-server`, `
   (`WafLogDelivery`, and `aws-waf-logs-bmu-*` in `Logs`), and the `acm:` and `wafv2:` reads. The load balancer
   statements don't limit the scheme, so they allow an internet-facing one.
 - **Removed**, because the BMU doesn't use them: CloudFront (the BMU has none in this account, so `cloudfront:*` is
-  no longer exempt from the region Deny either), WAF IP sets, alarms (CloudWatch and SNS), writing SSM parameters, and
-  the ETL token secrets' resource policies, with the reads for CloudFront and SNS.
+  no longer exempt from the region Deny either), WAF IP sets, alarms (CloudWatch and SNS;
+  added back in December 2026, below), writing SSM parameters, and the ETL token secrets' resource policies, with the
+  reads for CloudFront and SNS.
 - **Added**, because the BMU's architecture differs: the staging bucket takes uploads straight from the browser
   (`s3:PutBucketCORS`) and logs its access to a second `bmu-*` bucket (`s3:PutBucketLogging`).
 - **Added November 2026, reading the environment's settings** (`SettingsRead`, and `ssm:DescribeParameters` in
@@ -129,6 +130,11 @@ From Serena's stage 2 deployer policy (`ets-berkeley-edu/cspace-media-server`, `
   `/pipeline/*`, since other workloads share the account, and can't write to it or delete it: it is outside `/bmu/<env>/`,
   so the deployer can't remove the record of what it deployed. A personal environment's pipeline (`personal-rehearsal`)
   isn't covered: there the administrator reads it. Adding it changed parts 2 and 3; part 1 is unchanged.
+- **Added December 2026, the alarms** (`Alarms`, `AlertTopic`): with `ALERT_EMAIL` set, Terraform makes four CloudWatch
+  alarms and one SNS topic (`../terraform/app/alerts.tf`). The writes are limited to alarms named `bmu-<env>-*` and to
+  the topic `bmu-<env>-alerts` and its subscriptions. The deployer can set an alarm's state, to test that the email
+  arrives, but can't publish to the topic (`sns:Publish`). The log metric filters were already allowed (`Logs`), and the
+  topic's key is covered by `KeyCreate`, `Key` and `KeyAlias`. Adding them changed parts 2 and 3; part 1 is unchanged.
 
 - **Split by environment, 30 November 2026 (PA2):** the policy became a template, filled in for each environment, so
   that QA's roles can't change production's resources, settings, Terraform state, secrets or keys, nor production's

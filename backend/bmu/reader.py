@@ -126,6 +126,7 @@ class Reader:
         """What a failed request with the reader account means for the intern who is waiting."""
         if e.code in ("auth", "forbidden"):
             self.forget()  # the password may have been changed: read the secret again next time
+            # An alarm in AWS counts these words (deploy/terraform/app/alerts.tf; tests/test_alarms.py)
             log.error("CollectionSpace refused the reader account (%s)", e.code)
             return ReaderUnavailable("CollectionSpace refused its sign-in")
         return ReaderUnavailable("CollectionSpace isn't responding")
