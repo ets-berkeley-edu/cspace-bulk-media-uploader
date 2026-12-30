@@ -19,7 +19,7 @@ from bmut.pages.drafts_page import DraftsPage
 from bmut.pages.editor_page import EditorPage
 from bmut.pages.finished_page import FinishedPage
 from bmut.pages.layout_page import LayoutPage
-from bmut.pages.page import by_id
+from bmut.pages.page import POLL_RELOADING, by_id
 from bmut.pages.queue_page import QueuePage
 
 ADMIN = ("admin", "admin")  # the simulator's synthetic account: its password is its username
@@ -99,9 +99,8 @@ def test_changed_terms_are_listed_and_checked(admin: WebDriver, base_url: str) -
     job = editor.make_draft("bmut demo terms", {"12-5678_d.jpg": FOUND})
     editor.expand(1)
     creator = editor.field(1, "creator")
-    editor.type(creator, "Fre")
-    editor.wait_for_text(editor.field(1, "creator-option-0"), "Leslie Freund", timeout=20)
-    editor.saving(lambda: editor.click(editor.field(1, "creator-option-0")))
+    first = editor.find_term(1, "creator", "Fre", "Leslie Freund")
+    editor.saving(lambda: editor.click(first))
     editor.wait_until(lambda d: editor.value_of(creator) == "Leslie Freund")
 
     demo.open_pane()
@@ -155,7 +154,7 @@ def test_reset_everything_is_refused_while_a_job_runs(admin: WebDriver, base_url
         layout.wait_for_page("Job queue")
         return any(e.text == "Running" for e in driver.find_elements(*queue.status(job)))
 
-    queue.wait_until(running, timeout=30)
+    queue.wait_until(running, timeout=30, every=POLL_RELOADING)
     demo.open_pane()
     demo.click(demo.RESET_EVERYTHING)
     demo.click(demo.RESET_EVERYTHING_CONFIRM_BTN)

@@ -106,9 +106,8 @@ def test_an_interns_lookups(intern: WebDriver, base_url: str) -> None:
     editor = EditorPage(intern, base_url)
     editor.make_draft("bmut an intern's lookups", {"15-1240_l.jpg": FOUND})
     editor.expand(1)
-    creator, first = editor.field(1, "creator"), editor.field(1, "creator-option-0")
-    editor.type(creator, "Fre")
-    editor.wait_for_text(first, "Leslie Freund", timeout=20)  # after the tenant's find delay
+    creator = editor.field(1, "creator")
+    first = editor.find_term(1, "creator", "Fre", "Leslie Freund")
     editor.saving(lambda: editor.click(first))
     editor.wait_until(lambda d: editor.value_of(creator) == "Leslie Freund")
     languages = [str(o.text).strip() for o in Select(editor.wait_for(editor.field(1, "language-0"))).options]

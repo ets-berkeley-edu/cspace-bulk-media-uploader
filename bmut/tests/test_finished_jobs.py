@@ -21,6 +21,7 @@ from bmut.pages.demo_page import DemoPage
 from bmut.pages.editor_page import EditorPage
 from bmut.pages.finished_page import FinishedPage
 from bmut.pages.layout_page import LayoutPage
+from bmut.pages.page import POLL_RELOADING
 
 ADMIN = ("admin", "admin")     # staff with every permission (each password is its username)
 INTERN = ("intern", "intern")
@@ -205,5 +206,5 @@ def test_fix_and_reschedule_with_a_replacement_file(admin: WebDriver, base_url: 
     editor.wait_until_enabled(editor.SUBMIT, timeout=60)
     editor.click(editor.SUBMIT)
     editor.wait_for_url("/queue")
-    finished.wait_until(lambda d: finished.wait_for_outcome(job_id) == "Completed", timeout=120)
+    finished.wait_until(lambda d: finished.wait_for_outcome(job_id) == "Completed", timeout=120, every=POLL_RELOADING)
     assert finished.text_of(finished.counts(job_id)) == "2 done"

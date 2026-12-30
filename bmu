@@ -71,7 +71,8 @@ env_settings() {
       export BMU_CSPACE_URL="http://fakecspace:8180" BMU_TENANT=pahma BMU_DEMO=true BMU_COOKIE_NAME=bmu_session_test
       export BMU_ENV_LABEL="Local · test stack"
       export BMU_READER_USER=bmureader BMU_READER_PASSWORD=bmureader
-      export BMU_ALWAYS_RUN_TIME=true BMU_SIM_SHARED=false ;;
+      export BMU_ALWAYS_RUN_TIME=true BMU_SIM_SHARED=false
+      export BMU_WORKER_POLL_SECONDS=0.25 ;;   # not 2, so a test waits for a job's run, not for the worker to look
     *) echo "Unknown environment '$1': use sim, qa or shared." >&2; exit 2 ;;
   esac
 }

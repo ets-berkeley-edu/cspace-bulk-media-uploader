@@ -22,7 +22,8 @@ plus the tests.
   8500, the simulator 8580, moto 9500, DynamoDB 8501), so it never touches the stack you use by hand
   (`./bmu up sim`). Every store is in memory and each run starts the stack afresh, so every run begins from the same
   data. It makes its own session and job keys each run, so it needs no `.env`.
-- **Every moment is a run time** (`BMU_ALWAYS_RUN_TIME=true`), so a submitted job runs at once.
+- **Every moment is a run time** (`BMU_ALWAYS_RUN_TIME=true`), so a submitted job runs at once. The worker looks for
+  jobs every quarter second there (`BMU_WORKER_POLL_SECONDS`), not every 2 seconds.
 - **It's left running afterwards**, to look at what a failed test saw: http://localhost:5573 (`admin` / `admin`).
 - **When a test fails,** its screenshot and the page's HTML are saved in `bmut/.run/failures/`, and the test's report
   says so.
@@ -75,6 +76,20 @@ without a browser (deploy/README.md, Checking a deployment, read-only).
   where its changes belong.
 - **A test that builds on an earlier one** says so with `@pytest.mark.after("test_name")`: if that test didn't pass,
   it's skipped rather than failing for the same reason.
+
+## Waiting
+
+Every wait goes through `Page` (`wait_for`, `wait_for_text`, `wait_until`…), which looks again every 0.05 seconds
+(`POLL`). Don't use Selenium's `WebDriverWait` directly: it sleeps half a second between looks, and that was four
+fifths of the suite's 7 minutes until December 2026. Things to know when writing a test:
+
+- A check that opens the page again each time it looks takes `every=POLL_RELOADING` (half a second), so the page has
+  time to load.
+- The app puts the focus on a page's heading half a second after it opens, and the tests are now faster than that.
+  `Page.type` types again if the focus took its keys; an authority field drops unpicked text when it loses the focus,
+  so use `EditorPage.find_term` for those.
+- A look that Chrome drops because the page is being replaced ("aborted by navigation") is made again. A click that
+  meets it isn't, since the click may be what changed the page. Any other browser error fails the test at once.
 
 ## Where the tests come from
 
