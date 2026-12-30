@@ -62,6 +62,16 @@ output "audit_trail_bucket" {
   value       = var.audit_trail ? aws_s3_bucket.audit_trail[0].id : ""
 }
 
+output "alert_topic_arn" {
+  description = "The alarms' SNS topic (alerts.tf), for ./bmu aws status; empty without alert_email."
+  value       = local.alarms ? aws_sns_topic.alerts[0].arn : ""
+}
+
+output "alert_email" {
+  description = "Where the alarms are emailed; empty without alarms."
+  value       = var.alert_email
+}
+
 output "web_log_group" {
   value = aws_cloudwatch_log_group.web.name
 }

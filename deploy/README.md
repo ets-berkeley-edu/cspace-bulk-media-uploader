@@ -246,6 +246,7 @@ ALWAYS_RUN_TIME=true   # optional: queued jobs start at once instead of at PAHMA
 | IAM | Separate roles for the web app and the worker, each with only what its code uses. The web app can save and delete a job's sign-in but not read it; the worker can read and delete it. Only the web app adds staged files; both can read and delete them (the web app makes the TIFF thumbnails). Both can add audit entries and audit files (with a retention, `s3:PutObjectRetention`, where `AUDIT_OBJECT_LOCK` is on), and neither can read, change or delete them, or bypass a retention. The worker role has no access to the session key and can only decrypt with the job key. |
 | CloudWatch Logs | `/bmu/<env>/web` and `/bmu/<env>/worker` (and `/bmu/<env>/fakecspace`), kept 30 days. |
 | CloudTrail | Only with `AUDIT_TRAIL=true` (`trail.tf`): the trail `bmu-<env>-audit`, which records every write to the audit table and to `audit/` in the staging bucket (data events only, one region, log file validation on), and its bucket `bmu-<env>-audit-trail-<account>-<region>` (SSE-S3, versioning, all public access blocked, TLS only, logs kept two years). The bucket's policy lets only this trail write to it and denies the web and worker roles everything; with `AUDIT_OBJECT_LOCK`, every log file is locked for a year. Management events are in Control Tower's organisation trail. |
+| CloudWatch alarms, SNS | Only with `ALERT_EMAIL` set (`alerts.tf`): the alarms `bmu-<env>-web-down`, `-worker-down`, `-run-failed` and `-cspace-refused`, the log metric filters the last two count with, and the topic `bmu-<env>-alerts` with its one email subscription and its own KMS key. |
 | Simulated CollectionSpace | Only with `SIMULATED_CSPACE=true` (`fakecspace.tf`): the `fakecspace` service, a private DNS namespace `bmu-<env>.internal`, its own security group (port 8180, from the web app's and the worker's groups only) and log group. No task role: it calls no AWS service. |
 
 **The two services**
@@ -314,6 +315,19 @@ costs.
   such deploy. It can be turned on in `ucb-qa` to try it (its bucket is emptied by `destroy` there; testing checklist
   section 49); with `AUDIT_OBJECT_LOCK` too (production), the trail's log files are locked for a year and its bucket
   can't be emptied before then. Data events are charged per event; the audit writes are few.
+- **`ALERT_EMAIL`**: turns the alarms on and says where they are emailed (`alerts.tf`; design: Deploys, Alarms). One
+  address; empty, no alarms. It is personal data, so it goes only in SSM
+  (`./bmu aws settings set --env <env> ALERT_EMAIL <address>`) or the `.local.conf`; a committed file with it is refused.
+  - **Before the first such deploy**, Operations attaches the deployer policy's new parts 2 and 3 (`Alarms` and
+    `AlertTopic`, December 2026), and an administrator applies the environment's pipeline root again. Without them the
+    deploy fails with `AccessDenied`.
+  - **After it**, AWS emails the address a link, which expires after 3 days. Nothing is sent until it is opened;
+    `./bmu aws status` says whether it was. For a mailing list, first check that it takes mail from outside: a bounced
+    confirmation seems to stop AWS writing to that address, without an error (found with Serena's, December 2026).
+    Every alarm email also has an unsubscribe link that works for whoever has the email.
+  - **To try it** in `ucb-qa` without breaking anything, set one alarm off by hand; CloudWatch puts it back by itself:
+    `aws cloudwatch set-alarm-state --alarm-name bmu-qa-run-failed --state-value ALARM --state-reason "Test"`.
+  - **A deploy during a run** stops that job as "worker stopped", so it also sends *run-failed*.
 - **`CERTIFICATE_ARN`** (with `FRONT_DOOR=alb`; as Serena's D310): a certificate Operations already has in ACM, such as
   their wildcard for the campus domain, which the load balancer takes in place of the BMU's own. The registry then
   requests none, so there's no validation record to add. The deploy (or the pipeline's plan) goes on only if the
@@ -345,6 +359,8 @@ These are rough us-west-2 prices.
 
 With `FRONT_DOOR=alb` there is no CloudFront; the WAF adds about $10 a month, and in an existing VPC there are no
 public IPv4 addresses for the tasks (the NAT gateway is the VPC owner's).
+
+The alarms (`ALERT_EMAIL`) add about $2 a month: their KMS key ($1), and $0.10 for each alarm and $0.30 for each metric.
 
 The simulated CollectionSpace adds about $13 a month while running (its task, about $9; a public IPv4 address,
 about $3.60; the DNS namespace, about $0.60) and nothing while paused, except the namespace.

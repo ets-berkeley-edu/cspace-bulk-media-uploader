@@ -54,6 +54,18 @@ CREATE_STEPS = ("media", "upload", "createObject", "findOrCreateObject", "relMed
 VALUE_CHECK_SECONDS = 60
 
 
+LOG_FORMAT = "%(asctime)s %(levelname)s %(threadName)s %(name)s %(message)s"
+
+
+def log_ending(tenant: str, job_id: str, run_no: int, status: str, code: str) -> None:
+    """One log line for a run that ended as Failed. In AWS two alarms count these lines by their first words after the
+    logger's name (deploy/terraform/app/alerts.tf; tests/test_alarms.py), so don't reword them: CollectionSpace refusing
+    the submitter's account is kept apart from every other reason. Ids and the code only: no person, file or detail."""
+    if status == "Failed":
+        log.error("run %s: tenant=%s job=%s run=%s code=%s", "refused" if code in JOB_LEVEL else "failed",
+                  tenant, job_id, run_no, code)
+
+
 class JobStop(Exception):
     def __init__(self, code: str, detail: str):
         super().__init__(detail)
@@ -705,6 +717,8 @@ class Worker:
             "expiresAt": t + self.s.completed_days * 86400 if status == "Completed" else None},
                 expect_status=expect_status, fence_run=fence_run):
             log.warning("job %s: run %s was ended elsewhere while it was being finished", job_id, run_no)
+            return
+        log_ending(self.tenant.key, job_id, run_no, status, code)
 
     def _run_rows(self, job_id: str, client: CSpaceClient, run_no: int, created: list[dict]) -> str:
         rows = self.storage.get_rows(job_id)
@@ -1327,7 +1341,7 @@ def main() -> None:
     resources aren't shared between threads): museums' queues run in parallel, each museum one job at a time
     (design: One deployment for several museums, Job scheduling)."""
     import threading
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(threadName)s %(name)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     logsafe.install()
     s = get_settings()
     servers = s.museums()
