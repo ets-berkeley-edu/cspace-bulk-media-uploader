@@ -364,6 +364,98 @@ run "audit_trail_logs_are_locked_with_audit_object_lock" {
   }
 }
 
+run "no_alarms_without_an_alert_email" {
+  command = plan
+
+  assert {
+    condition     = length(aws_sns_topic.alerts) + length(aws_kms_key.alerts) + length(aws_sns_topic_subscription.email) + length(aws_cloudwatch_metric_alarm.web_down) + length(aws_cloudwatch_metric_alarm.worker_down) + length(aws_cloudwatch_metric_alarm.log) + length(aws_cloudwatch_log_metric_filter.alarm) == 0
+    error_message = "Without alert_email nothing for the alarms is made, so a deployer without the policy's new statements can still deploy."
+  }
+
+  assert {
+    condition     = output.alert_topic_arn == "" && output.alert_email == ""
+    error_message = "The outputs ./bmu aws status reads are empty without alarms."
+  }
+}
+
+run "the_alarms_email_one_address" {
+  command = plan
+
+  variables {
+    alert_email = "alerts@example.org"
+  }
+
+  assert {
+    condition     = aws_sns_topic.alerts[0].name == "bmu-dev-alerts" && aws_sns_topic_subscription.email[0].protocol == "email" && aws_sns_topic_subscription.email[0].endpoint == "alerts@example.org"
+    error_message = "One topic, bmu-<env>-alerts (the name the deployer policy allows), and one email subscription."
+  }
+
+  assert {
+    condition     = aws_kms_key.alerts[0].enable_key_rotation
+    error_message = "The topic's key rotates, as the BMU's others do."
+  }
+
+  assert {
+    condition = sort(concat([aws_cloudwatch_metric_alarm.web_down[0].alarm_name, aws_cloudwatch_metric_alarm.worker_down[0].alarm_name],
+    [for a in aws_cloudwatch_metric_alarm.log : a.alarm_name])) == tolist(["bmu-dev-cspace-refused", "bmu-dev-run-failed", "bmu-dev-web-down", "bmu-dev-worker-down"])
+    error_message = "The four alarms, each named bmu-<env>-..., as the deployer policy and the topic's key allow."
+  }
+
+  assert {
+    condition = alltrue([for a in [aws_cloudwatch_metric_alarm.web_down[0], aws_cloudwatch_metric_alarm.worker_down[0]] :
+    a.treat_missing_data == "breaching" && a.comparison_operator == "LessThanThreshold" && a.threshold == 1 && a.actions_enabled && a.ok_actions == null])
+    error_message = "No figures at all means the service is down. No email on clearing: a resume would send one for the pause."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.worker_down[0].dimensions == tomap({ ClusterName = "bmu-dev", ServiceName = "worker" }) && aws_cloudwatch_metric_alarm.worker_down[0].evaluation_periods == 10
+    error_message = "worker-down watches the worker's service, and waits longer than a deploy takes to replace it."
+  }
+
+  assert {
+    condition     = alltrue([for a in aws_cloudwatch_metric_alarm.log : a.treat_missing_data == "notBreaching" && a.threshold == 1 && a.actions_enabled && a.ok_actions == null])
+    error_message = "The log alarms fire on one line and don't email when they clear."
+  }
+
+  assert {
+    condition = { for k, f in aws_cloudwatch_log_metric_filter.alarm : k => "${f.log_group_name} ${one(f.metric_transformation).name}" } == {
+      cspace-refused-web    = "/bmu/dev/web CollectionSpaceRefused"
+      cspace-refused-worker = "/bmu/dev/worker CollectionSpaceRefused"
+      run-failed-worker     = "/bmu/dev/worker RunsFailed"
+    }
+    error_message = "A refused account is counted apart from every other failed run."
+  }
+
+  assert {
+    condition     = alltrue([for k, a in aws_cloudwatch_metric_alarm.log : anytrue([for f in aws_cloudwatch_log_metric_filter.alarm : one(f.metric_transformation).name == a.metric_name && one(f.metric_transformation).namespace == a.namespace])])
+    error_message = "Each log alarm watches a metric that a filter writes."
+  }
+}
+
+run "a_paused_environment_sends_no_alarms" {
+  command = plan
+
+  variables {
+    alert_email = "alerts@example.org"
+    running     = false
+  }
+
+  assert {
+    condition     = !aws_cloudwatch_metric_alarm.web_down[0].actions_enabled && !aws_cloudwatch_metric_alarm.worker_down[0].actions_enabled && alltrue([for a in aws_cloudwatch_metric_alarm.log : !a.actions_enabled])
+    error_message = "./bmu aws pause stops both services on purpose: no alarm may send anything."
+  }
+}
+
+run "a_bad_alert_email_is_refused" {
+  command = plan
+
+  variables {
+    alert_email = "one@example.org,two@example.org"
+  }
+
+  expect_failures = [var.alert_email]
+}
+
 run "an_empty_allowlist_is_refused" {
   command = plan
 

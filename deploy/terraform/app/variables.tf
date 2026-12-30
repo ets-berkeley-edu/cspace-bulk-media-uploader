@@ -189,6 +189,17 @@ variable "audit_trail" {
   default     = false
 }
 
+variable "alert_email" {
+  description = "Where the alarms are emailed (alerts.tf; design: Deploys, Alarms), or empty for no alarms at all. AWS sends the address a link to confirm it. The deployer needs the Alarms and AlertTopic statements of the deployer policy. Never committed."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.alert_email == "" || can(regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}$", var.alert_email))
+    error_message = "alert_email must be one email address, or empty."
+  }
+}
+
 variable "simulated_cspace" {
   description = "true runs the simulated CollectionSpace (the fakecspace package) in the environment, and the BMU uses it (fakecspace.tf). For trying the BMU without a CollectionSpace account; never for data that matters."
   type        = bool
