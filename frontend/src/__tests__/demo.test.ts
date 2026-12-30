@@ -155,13 +155,13 @@ describe('Demo tools', () => {
   })
 
   it('shows why an account is refused, and stays as it was', async () => {
-    stub((url) => (url.includes('sign-in-as') ? {status: 403, body: {detail: {code: 'no_role', message: 'Your CollectionSpace account doesn\'t have the BMU_Staff or BMU_Intern role, which the BMU needs.'}}}
+    stub((url) => (url.includes('sign-in-as') ? {status: 403, body: {detail: {code: 'no_role', message: 'Your PAHMA CollectionSpace account doesn\'t have the BMU_Staff or BMU_Intern role, which the BMU needs.'}}}
       : {body: status()}))
     const w = mount(DemoPane)
     await flushPromises()
     await w.find('#demo-sign-in-as-reader-btn').trigger('click')
     await flushPromises()
-    expect(w.find('#demo-error').text()).toContain('reader: Your CollectionSpace account doesn\'t have the BMU_Staff or BMU_Intern role')
+    expect(w.find('#demo-error').text()).toContain('reader: Your PAHMA CollectionSpace account doesn\'t have the BMU_Staff or BMU_Intern role')
     expect(w.emitted('userChanged')).toBeUndefined()
   })
 

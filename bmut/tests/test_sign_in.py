@@ -12,10 +12,10 @@ ADMIN = ("admin", "admin")      # staff with every permission
 NEWSTAFF = ("newstaff", "newstaff")  # the staff role without the permissions: refused at sign-in
 READER = ("reader", "reader")   # neither BMU role: refused at sign-in
 BMUREADER = ("bmureader", "bmureader")  # the simulator's read-only account for interns' checks: no BMU role either
-NO_ROLE = ("Your CollectionSpace account doesn't have the BMU_Staff or BMU_Intern role, which the BMU needs. Contact your "
-           "CollectionSpace administrator if you think this is wrong.")
-NO_PERMISSIONS = ("Your CollectionSpace account has the BMU_Staff role, but it can't create Media records, update Media "
-                  "records or create relations. The BMU needs that to create Media records. Contact your CollectionSpace "
+NO_ROLE = ("Your PAHMA CollectionSpace account doesn't have the BMU_Staff or BMU_Intern role, which the BMU needs. Contact "
+           "your CollectionSpace administrator if you think this is wrong.")
+NO_PERMISSIONS = ("Your PAHMA CollectionSpace account has the BMU_Staff role, but it can't create Media records, update "
+                  "Media records or create relations. The BMU needs that to create Media records. Contact your CollectionSpace "
                   "administrator if you think this is wrong.")
 
 

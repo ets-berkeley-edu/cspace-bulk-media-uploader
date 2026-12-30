@@ -44,6 +44,9 @@
                     </option>
                   </select>
                 </template>
+                <p v-else-if="museums.length" id="museum-name" class="mb-4 text-body-2">
+                  <span class="font-weight-medium">Museum:</span> {{ museums[0].name }}
+                </p>
                 <label class="font-weight-medium text-body-2" for="username">CollectionSpace username</label>
                 <v-text-field
                   id="username"
@@ -107,8 +110,8 @@ const MUSEUM_KEY = 'bmu-museum'
 
 const contextStore = useContextStore()
 const error = ref('')
-// The museums this BMU serves (design: One deployment for several museums). With one, there's nothing to choose
-// and the list isn't shown; the server signs in at that museum.
+// The museums this BMU serves (design: One deployment for several museums). With one, there's nothing to choose:
+// its name is shown in place of the list, and the server signs in at that museum.
 const museums = computed(() => contextStore.config.tenants || [])
 const museum = ref(rememberedMuseum())
 const isSigningIn = ref(false)

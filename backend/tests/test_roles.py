@@ -15,7 +15,7 @@ def test_a_user_with_neither_role_cannot_sign_in(api, services):
     r = _sign_in(api, "reader")  # can read everything in CollectionSpace, but has no BMU role
     assert r.status_code == 403 and r.json()["detail"] == {
         "code": "no_role",
-        "message": "Your CollectionSpace account doesn't have the BMU_Staff or BMU_Intern role, which the BMU needs. "
+        "message": "Your PAHMA CollectionSpace account doesn't have the BMU_Staff or BMU_Intern role, which the BMU needs. "
                    "Contact your CollectionSpace administrator if you think this is wrong."}
     assert services.storage.sessions.scan()["Items"] == []  # no session, so no password kept
     assert api.get("/api/me").status_code == 401
@@ -25,7 +25,7 @@ def test_staff_need_the_permissions_the_role_exists_for(api, fake, services):
     r = _sign_in(api, "newstaff")  # BMU_Staff, but the account can only read
     d = r.json()["detail"]
     assert r.status_code == 403 and d["code"] == "account"
-    assert d["message"] == ("Your CollectionSpace account has the BMU_Staff role, but it can't create Media records, update "
+    assert d["message"] == ("Your PAHMA CollectionSpace account has the BMU_Staff role, but it can't create Media records, update "
                             "Media records or create relations. The BMU needs that to create Media records. "
                             "Contact your CollectionSpace administrator if you think this is wrong.")
     assert services.storage.sessions.scan()["Items"] == []
