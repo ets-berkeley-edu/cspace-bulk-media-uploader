@@ -71,7 +71,7 @@ def test_sign_in_as_lists_the_users_and_keeps_you_on_a_refusal(request: pytest.F
                               ("newstaff", "has the BMU_Staff role, but it can't create Media records, update Media "
                                            "records or create relations.")):
             demo.click(sign_in_as_button(user))
-            demo.wait_for_text(demo.ERROR, f"{user}: Your CollectionSpace account ")
+            demo.wait_for_text(demo.ERROR, f"{user}: Your PAHMA CollectionSpace account ")
             assert refusal in demo.text_of(demo.ERROR)
             assert "You are signed in as admin (staff)." in demo.text_of((By.ID, "demo-current-user"))
         browser.refresh()

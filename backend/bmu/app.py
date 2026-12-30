@@ -289,8 +289,9 @@ def _staff_missing(tenant: Tenant, perms: Permissions) -> str:
 
 
 def _account_refused(tenant: Tenant, missing: str) -> HTTPException:
+    """The museum is named because each has its own accounts and roles (here and in _sign_in's no_role)."""
     return HTTPException(403, {"code": "account", "message":
-                               f"Your CollectionSpace account has the {_join(list(tenant.staff_roles))} role, but it can't "
+                               f"Your {tenant.name} CollectionSpace account has the {_join(list(tenant.staff_roles))} role, but it can't "
                                f"{missing}. The BMU needs that to create Media records. {ADMIN_HELP}"})
 
 
@@ -785,8 +786,8 @@ def _sign_in(s: Services, response: Response, username: str, password: str, tena
     if role not in ROLES:
         names = _join([*tenant.staff_roles, *tenant.intern_roles])
         raise HTTPException(403, {"code": "no_role", "message":
-                                  f"Your CollectionSpace account doesn't have the {names} role, which the BMU needs. "
-                                  f"{ADMIN_HELP}"})
+                                  f"Your {tenant.name} CollectionSpace account doesn't have the {names} role, which the BMU "
+                                  f"needs. {ADMIN_HELP}"})
     if role == "staff" and (missing := _staff_missing(tenant, perms)):
         raise _account_refused(tenant, missing)
     token = secrets.token_urlsafe(32)

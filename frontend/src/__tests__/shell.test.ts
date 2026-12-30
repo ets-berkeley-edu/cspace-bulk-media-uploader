@@ -131,7 +131,7 @@ describe('choosing the museum (design: One deployment for several museums)', () 
   const museums = [{key: 'pahma', name: 'PAHMA'}, {key: 'bampfa', name: 'BAMPFA'}]
   const bampfaMe = {...me, tenant: {...tenant, key: 'bampfa', name: 'BAMPFA'}} as Me
 
-  it('with one museum there is nothing to choose, and the sign-in sends none', async () => {
+  it('with one museum its name is shown, there is nothing to choose, and the sign-in sends none', async () => {
     signedIn = null
     env = {...env, tenants: [museums[0]]}
     stubApi((url, method) => {
@@ -139,6 +139,7 @@ describe('choosing the museum (design: One deployment for several museums)', () 
     })
     const w = await mountApp('/')
     expect(w.find('#museum').exists()).toBe(false)
+    expect(w.find('#museum-name').text()).toBe('Museum: PAHMA')
     await w.find('#username').setValue('admin')
     await w.find('#password').setValue('secret')
     await w.find('form').trigger('submit')
@@ -155,6 +156,7 @@ describe('choosing the museum (design: One deployment for several museums)', () 
     })
     const w = await mountApp('/')
     const select = w.find('#museum')
+    expect(w.find('#museum-name').exists()).toBe(false)
     expect(select.findAll('option').map(o => o.text())).toEqual(['Choose your museum', 'PAHMA', 'BAMPFA'])
     expect((select.element as HTMLSelectElement).value).toBe('')
     await w.find('#username').setValue('admin')
