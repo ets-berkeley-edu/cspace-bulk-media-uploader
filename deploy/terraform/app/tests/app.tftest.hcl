@@ -398,8 +398,8 @@ run "the_alarms_email_one_address" {
 
   assert {
     condition = alltrue([for a in [aws_cloudwatch_metric_alarm.web_down[0], aws_cloudwatch_metric_alarm.worker_down[0]] :
-    a.treat_missing_data == "breaching" && a.comparison_operator == "LessThanThreshold" && a.threshold == 1 && a.actions_enabled])
-    error_message = "No figures at all means the service is down."
+    a.treat_missing_data == "breaching" && a.comparison_operator == "LessThanThreshold" && a.threshold == 1 && a.actions_enabled && a.ok_actions == null])
+    error_message = "No figures at all means the service is down. No email on clearing: a resume would send one for the pause."
   }
 
   assert {

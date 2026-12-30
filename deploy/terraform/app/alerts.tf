@@ -10,9 +10,11 @@
 #                   submitter's own during a run (the worker's). Kept apart from run-failed, because the fix is a
 #                   password, not the BMU or CollectionSpace (BQ13; Serena's #202)
 #
-# The two "down" alarms also email when they clear. The other two only count log lines, so clearing means nothing, and
-# another failure while one is still in alarm (about 5 minutes) sends no second email: look at Finished jobs and the
-# log. While the environment is paused, no alarm sends anything. The emails name no person, job or file.
+# No alarm emails when it clears (no ok_actions). The two "down" alarms go into alarm, silently, while the environment is
+# paused, so each resume would email that an outage nobody was told about is over: ./bmu aws status says whether the
+# services run. For the other two, which only count log lines, clearing means nothing, and another failure while one is
+# still in alarm (about 5 minutes) sends no second email: look at Finished jobs and the log. While the environment is
+# paused, no alarm sends anything. The emails name no person, job or file.
 
 locals {
   alarms           = var.alert_email != ""
@@ -104,8 +106,8 @@ resource "aws_sns_topic_subscription" "email" {
   endpoint  = var.alert_email
 }
 
-# The down alarms wait for their service (depends_on), so a first deploy or a resume makes or switches them on once it
-# runs, and a pause stops the service first and switches them off well before their 5 and 10 minutes.
+# The down alarms wait for their service (depends_on here; worker_down names its service), so a first deploy or a resume
+# makes or switches them on once it runs, and a pause stops the service first and switches them off well before their 5 and 10 minutes.
 resource "aws_cloudwatch_metric_alarm" "web_down" {
   count               = local.alarms ? 1 : 0
   alarm_name          = "${local.name}-web-down"
@@ -121,7 +123,6 @@ resource "aws_cloudwatch_metric_alarm" "web_down" {
   treat_missing_data  = "breaching"
   actions_enabled     = var.running
   alarm_actions       = [aws_sns_topic.alerts[0].arn]
-  ok_actions          = [aws_sns_topic.alerts[0].arn]
 
   depends_on = [aws_ecs_service.web]
 }
@@ -143,7 +144,6 @@ resource "aws_cloudwatch_metric_alarm" "worker_down" {
   treat_missing_data  = "breaching"
   actions_enabled     = var.running
   alarm_actions       = [aws_sns_topic.alerts[0].arn]
-  ok_actions          = [aws_sns_topic.alerts[0].arn]
 }
 
 resource "aws_cloudwatch_log_metric_filter" "alarm" {

@@ -2668,11 +2668,12 @@ alarms' own patterns, that no line names a person or file, the policy's limits, 
 - [ ] **3. Confirm the address.** `./bmu aws status` first says NOT CONFIRMED; open the link in AWS's email. Expected:
   status then says "Alarms: emailed to" the address.
 - [ ] **4. Each alarm's email.** Set each of the four off by hand (deploy/README.md, `ALERT_EMAIL`). Expected: one email
-  each, whose description says what to do; the two "down" alarms email again when they clear, within minutes.
+  each, whose description says what to do, and none when it clears.
 - [ ] **5. A real failed run.** In ucb-qa, submit a one-document test job and deploy, or stop the worker's task, while it
   runs. Expected: the job is Failed ("worker stopped") and *run-failed* emails within about 10 minutes;
   *cspace-refused* doesn't.
-- [ ] **6. Pause and resume ucb-qa.** Expected: no email while it is paused.
+- [ ] **6. Pause and resume ucb-qa.** Leave it paused for at least 15 minutes. Expected: no email while it is
+  paused, nor in the 15 minutes after it resumes.
 - [ ] **7. ucb-prod**, with production's own policy parts: steps 2 to 4 only. Never a test job there, and never stop its
   worker.
 
