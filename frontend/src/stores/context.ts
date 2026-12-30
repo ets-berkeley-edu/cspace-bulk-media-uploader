@@ -10,6 +10,7 @@ export const useContextStore = defineStore('context', {
   state: () => ({
     config: {
       label: '',
+      build: '',
       realCollectionSpace: false,
       tenants: []
     } as BmuConfig,

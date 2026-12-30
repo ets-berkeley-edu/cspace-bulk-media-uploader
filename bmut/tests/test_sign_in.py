@@ -3,6 +3,8 @@ synthetic accounts (the fakecspace package, accounts.py: each password is its us
 so its sign-in ends with the test. Nothing here changes a job."""
 from __future__ import annotations
 
+import re
+
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from bmut.pages.layout_page import LABEL, LayoutPage
@@ -51,13 +53,15 @@ def test_empty_fields_ask_without_a_request(driver: WebDriver, base_url: str) ->
 
 
 def test_the_environment_label(driver: WebDriver, base_url: str) -> None:
-    """Section 2, Sign-in, step 4: above the sign-in card and in the app bar."""
+    """Section 2, Sign-in, step 4: above the sign-in card and in the app bar, with the branch and commit the
+    stack was built from."""
     sign_in, page = SignInPage(driver, base_url), LayoutPage(driver, base_url)
     sign_in.open("login")
-    assert sign_in.text_of(sign_in.ENVIRONMENT) == LABEL
+    shown = sign_in.text_of(sign_in.ENVIRONMENT)
+    assert re.fullmatch(rf"{re.escape(LABEL)} · \S+ @ \w+( \+ local changes)?", shown), shown
     sign_in.fill_in(*ADMIN)
     page.wait_for(page.TENANT)
-    assert page.text_of(page.ENVIRONMENT) == LABEL
+    assert page.text_of(page.ENVIRONMENT) == shown
 
 
 def test_accounts_without_the_role_or_the_permissions_are_refused(driver: WebDriver, base_url: str) -> None:

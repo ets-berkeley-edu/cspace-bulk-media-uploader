@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     cookie_name: str = "bmu_session"
     # Which environment this is, shown on the sign-in page and in the header (e.g. "Local · PAHMA QA"); empty: none.
     env_label: str = ""
+    # Which code this is, shown beside the label: in AWS the image's tag (the commit), locally the branch and commit
+    # (./bmu up); empty: none.
+    build: str = ""
     max_file_bytes: int = 2 * 1024**3
     max_rows: int = 1000
 

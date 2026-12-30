@@ -810,11 +810,11 @@ def _routes(app: FastAPI) -> None:
 
     @app.get("/api/env")
     def environment(s: Services = Depends(svc)):
-        """Which environment this is, for the sign-in page and the header (no sign-in needed): its label, whether
-        it talks to a real CollectionSpace (records created there stay), so the page can say so, and the museums it
-        serves, for the sign-in page's choice (design: One deployment for several museums)."""
+        """Which environment this is, for the sign-in page and the header (no sign-in needed): its label, the
+        code it runs (its build), whether it talks to a real CollectionSpace (records created there stay), so the page
+        can say so, and the museums it serves, for the sign-in page's choice (design: One deployment for several museums)."""
         real = any(real_cspace(url, s.settings.cspace_simulated) for url in s.settings.museums().values())
-        return {"label": s.settings.env_label, "realCollectionSpace": real,
+        return {"label": s.settings.env_label, "build": s.settings.build, "realCollectionSpace": real,
                 "tenants": [{"key": t.key, "name": t.name} for t in s.tenants.values()]}
 
     # ---- sign-in (Basic Auth checked against CollectionSpace) ----------------------------

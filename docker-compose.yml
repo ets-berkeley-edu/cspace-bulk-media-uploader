@@ -16,6 +16,7 @@ x-bmu-env: &bmu-env
   BMU_ALWAYS_RUN_TIME: ${BMU_ALWAYS_RUN_TIME:-false} # true: every moment is run time (queued jobs start at once)
   BMU_DEMO: ${BMU_DEMO:-true}                      # Demo tools pane's endpoints (local stack only; never in production)
   BMU_ENV_LABEL: ${BMU_ENV_LABEL:-Local · simulated CollectionSpace}   # shown on the sign-in page and in the header
+  BMU_BUILD: ${BMU_BUILD:-}                        # ./bmu sets it: the clone's branch and commit, shown beside the label
   BMU_COOKIE_NAME: ${BMU_COOKIE_NAME:-bmu_session} # differs per environment, so two on localhost keep separate sign-ins
   # The read-only account that checks an intern's drafts (bmu/reader.py). The simulator's is bmureader; empty: no such
   # account, and an intern's documents are checked with the intern's own sign-in. In AWS it comes from Secrets Manager.

@@ -210,7 +210,8 @@ ALWAYS_RUN_TIME=true   # optional: queued jobs start at once instead of at PAHMA
   with its sample data (`deploy/fakecspace_start.py` seeds the BMU's samples at every start), while the BMU keeps
   its jobs. Finished jobs then point at records that are gone. That's
   fine for trying things out; never use it for anything that matters (it can't be combined with `PROTECT_DATA`).
-- **The label** reads "AWS · <env> · simulated CollectionSpace", unless `ENV_LABEL` is set in `.local.conf`.
+- **The label** reads "AWS · <env> · simulated CollectionSpace", unless `ENV_LABEL` is set in `.local.conf`. As in
+  every environment, the header shows the image's tag after it (`BMU_BUILD`, from `image_uri`).
   `CSPACE_TENANTS`, `TENANT` and `CSPACE_URL` are ignored: the museums are PAHMA alone, on the simulator.
 - **No switching.** Turning it on or off in a deployed environment changes its CollectionSpace server, which
   `./bmu aws` refuses (see "Once deployed, a museum's server never changes"). Destroy first, or use another

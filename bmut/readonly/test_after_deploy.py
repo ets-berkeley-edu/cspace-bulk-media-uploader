@@ -65,11 +65,11 @@ def test_the_sign_in_page(driver: WebDriver, base_url: str) -> None:
 
 
 def test_the_environment_label(driver: WebDriver, base_url: str, env: dict) -> None:
-    """The label /api/env gives, above the sign-in card: a warning colour, and a tooltip saying records stay, where
+    """The label /api/env gives, and the build (none before that was added), above the sign-in card: a warning colour, and a tooltip saying records stay, where
     the CollectionSpace is real (production and QA)."""
     page = opened(driver, base_url)
     chip = page.wait_for(page.ENVIRONMENT)
-    assert chip.text == env["label"]
+    assert chip.text == " · ".join(filter(None, [env["label"], env.get("build")]))
     if env["realCollectionSpace"]:
         assert chip.get_attribute("title") == "Records you create here are created in a real CollectionSpace, and stay there"
         assert "bg-warning" in (chip.get_attribute("class") or "")
