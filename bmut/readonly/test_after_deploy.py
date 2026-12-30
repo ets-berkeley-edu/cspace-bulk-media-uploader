@@ -78,11 +78,12 @@ def test_the_environment_label(driver: WebDriver, base_url: str, env: dict) -> N
 
 
 def test_the_museums(driver: WebDriver, base_url: str, env: dict) -> None:
-    """One museum: no museum list. Several: a list with each one /api/env names."""
+    """One museum: its name, and no museum list. Several: a list with each one /api/env names."""
     page = opened(driver, base_url)
     keys = [t["key"] for t in env["tenants"]]
     assert keys, "/api/env lists no museum"
     if len(keys) == 1:
+        assert page.text_of(by_id("museum-name")) == f"Museum: {env['tenants'][0]['name']}"
         assert not page.is_shown(by_id("museum"))
     else:
         page.wait_for(by_id("museum"))
