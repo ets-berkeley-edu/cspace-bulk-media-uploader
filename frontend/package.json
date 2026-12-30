@@ -44,15 +44,15 @@
   },
   "overrides": {
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.31"
     },
     "editorconfig": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.31"
     },
     "js-beautify": {
       "glob": {
         ".": "14.0.7",
-        "minimatch": "11.0.10"
+        "minimatch": "11.0.31"
       }
     }
   }
