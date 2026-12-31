@@ -99,7 +99,7 @@ def test_changed_terms_are_listed_and_checked(admin: WebDriver, base_url: str) -
     job = editor.make_draft("bmut demo terms", {"12-5678_d.jpg": FOUND})
     editor.expand(1)
     creator = editor.field(1, "creator")
-    first = editor.find_term(1, "creator", "Fre", "Leslie Freund")
+    first = editor.find_term(1, "creator", "Les", "Leslie Freund")
     editor.saving(lambda: editor.click(first))
     editor.wait_until(lambda d: editor.value_of(creator) == "Leslie Freund")
 

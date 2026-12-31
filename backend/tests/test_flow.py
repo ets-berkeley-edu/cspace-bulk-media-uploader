@@ -184,9 +184,9 @@ def test_one_job_per_tenant(api, login, add_uploaded, worker, services):
 def test_authority_autocomplete_returns_refnames(api, login):
     login()
     assert api.get("/api/authorities", params={"field": "creator", "q": "fr"}).json()["terms"] == []
-    terms = api.get("/api/authorities", params={"field": "creator", "q": "freu"}).json()["terms"]
+    terms = api.get("/api/authorities", params={"field": "creator", "q": "les"}).json()["terms"]
     assert terms and terms[0]["displayName"] == "Leslie Freund" and terms[0]["refName"].startswith("urn:cspace:")
-    orgs = api.get("/api/authorities", params={"field": "rightsHolder", "q": "hearst"}).json()["terms"]
+    orgs = api.get("/api/authorities", params={"field": "rightsHolder", "q": "*hearst"}).json()["terms"]
     assert orgs[0]["source"] == "organization"
 
 
@@ -1007,7 +1007,7 @@ def test_an_authority_source_not_set_up_for_the_tenant_is_skipped(api, login, se
     login()
     fields = services.tenants["pahma"].authority_fields
     monkeypatch.setitem(fields, "creator", [*fields["creator"], "person_shared"])
-    r = api.get("/api/authorities", params={"field": "creator", "q": "freu"})
+    r = api.get("/api/authorities", params={"field": "creator", "q": "les"})
     assert r.status_code == 200 and r.json()["terms"]
     monkeypatch.setitem(fields, "creator", ["person_shared"])
-    assert api.get("/api/authorities", params={"field": "creator", "q": "freu"}).json() == {"terms": [], "total": 0}
+    assert api.get("/api/authorities", params={"field": "creator", "q": "les"}).json() == {"terms": [], "total": 0}

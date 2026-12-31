@@ -65,7 +65,7 @@ def test_edit_each_kind_of_field_and_reload(admin: WebDriver, base_url: str) -> 
     editor.choose(editor.field(1, "type-0"), "image")
     editor.click(editor.field(1, "type-add-btn"))
     editor.choose(editor.field(1, "type-1"), "slide")
-    pick_term(editor, "creator", "Fre", "Leslie Freund", keys=False)
+    pick_term(editor, "creator", "Les", "Leslie Freund", keys=False)
     pick_term(editor, "contributor", "Nat", "Natasha Johnson", keys=True)
     editor.edit_text(editor.field(1, "description"), "bmut: a description")
     editor.choose(editor.field(1, "language-0"), "Spanish")

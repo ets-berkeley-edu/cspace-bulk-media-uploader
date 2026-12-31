@@ -197,7 +197,8 @@ Object field names they read on the QA tenant with `scripts/check_cspace.py --ob
 
 The sample Persons are Madeleine W. Fang, Leslie Freund, Natasha Johnson, Michael T. Black, Linda Waterfield and
 Zachary Williams; the sample Organizations are the Phoebe A. Hearst Museum of Anthropology and the University of
-California at Berkeley Regents. The languages are English, Spanish, French, German, Chinese, Japanese, Hawaiian
+California at Berkeley Regents. A search finds the start of a name, as at PAHMA: type `les`, or `*freund` to search
+anywhere in it. The languages are English, Spanish, French, German, Chinese, Japanese, Hawaiian
 and Navajo (codes `eng`, `spa`, `fre`, `ger`, `chi`, `jpn`, `haw`, `nav`).
 
 The simulator is the `fakecspace` package ([cspace-fakecspace](https://github.com/ets-berkeley-edu/cspace-fakecspace),

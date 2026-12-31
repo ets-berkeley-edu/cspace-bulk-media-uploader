@@ -145,8 +145,8 @@ def test_the_languages_vocabulary_is_read_whole_with_pgsz_0(fake):
     c._http.request = spy
     assert len(c.vocabulary_items("languages")) == 8
     assert seen[-1]["pgSz"] == "0"
-    # the fake pages like CollectionSpace: pgSz=0 is every item
-    terms, total = c.search_terms_page("personauthorities", "person", "a", 0)
+    # a search by name ignores pgSz, as in CollectionSpace: it returns every match, up to the museum's limit
+    terms, total = c.search_terms_page("personauthorities", "person", "*a", 0)
     assert len(terms) == total > 1
 
 
@@ -198,14 +198,14 @@ def test_autocomplete_drops_sources_the_user_cannot_read_and_counts_matches(api,
     login()
     fake.perm_overrides["admin"] = {"orgauthorities": ""}  # lost after signing in
     _set_session_perms(services, readOrgs=False, authorities=False)
-    r = api.get("/api/authorities", params={"field": "creator", "q": "hearst"}).json()
+    r = api.get("/api/authorities", params={"field": "creator", "q": "*hearst"}).json()
     assert r["terms"] == []  # organizations dropped silently
-    monkeypatch.setattr(appmod, "AUTOCOMPLETE_PAGE", 1)
-    r = api.get("/api/authorities", params={"field": "creator", "q": "cha"}).json()  # Michael T. Black, Zachary Williams
-    assert len(r["terms"]) == 1 and r["total"] == 2 and r["more"] is True
+    monkeypatch.setitem(services.tenants["pahma"].autocomplete, "max_terms", 2)
+    r = api.get("/api/authorities", params={"field": "creator", "q": "*cha"}).json()  # Michael T. Black, Zachary Williams
+    assert len(r["terms"]) == r["total"] == 2 and r["more"] is True
     fake.perm_overrides["admin"] = {"orgauthorities": "", "personauthorities": ""}
     _set_session_perms(services, readPersons=False)
-    r = api.get("/api/authorities", params={"field": "creator", "q": "son"}).json()
+    r = api.get("/api/authorities", params={"field": "creator", "q": "*son"}).json()
     assert "can't read the Person or Organization authorities" in r["message"]
 
 
