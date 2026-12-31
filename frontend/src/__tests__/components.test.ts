@@ -62,6 +62,34 @@ describe('AuthorityInput', () => {
     expect(w.text()).not.toContain('Leslie Freund')
   })
 
+  it('says when the list was cut off, and how to search anywhere in a name (MON-181)', async () => {
+    vi.useFakeTimers()
+    const terms = [{refName: REF, displayName: 'Leslie Freund', source: 'person'}]
+    const search = async (q: string, answer: object, startOnly?: boolean) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(answer), {status: 200, headers: {'content-type': 'application/json'}})))
+      const w = mount(AuthorityInput, {props: {id: 'creator', modelValue: '', field: 'creator', label: 'Creator', timing: {findDelayMs: 500, minLength: 3, startOnly}}})
+      await w.find('input').setValue(q)
+      expect(w.find('#creator-hint').exists()).toBe(false) // not while searching
+      await vi.advanceTimersByTimeAsync(600)
+      await flushPromises()
+      return w
+    }
+    // The server stopped at its limit and gave that number as the total
+    let w = await search('les', {terms, total: 1, more: true}, true)
+    expect(w.text()).toContain('Showing the first 1 matching terms; there may be more. Continue typing')
+    expect(w.find('#creator-hint').text()).toContain('type *les')
+    // The server gave the real total
+    w = await search('les', {terms, total: 5, more: true})
+    expect(w.text()).toContain('5 matching terms; showing the first 1. Continue typing')
+    expect(w.find('#creator-hint').exists()).toBe(false) // this museum matches anywhere in a name
+    w = await search('freund', {terms: [], total: 0, more: false}, true)
+    expect(w.text()).toContain('No matching terms found')
+    expect(w.find('#creator-hint').text()).toContain('type *freund')
+    w = await search('*freund', {terms, total: 1, more: false}, true)
+    expect(w.text()).toContain('1 matching term found')
+    expect(w.find('#creator-hint').exists()).toBe(false)
+  })
+
   it('shows only the display name of the stored refName, and never saves free text', async () => {
     vi.useFakeTimers()
     const w = mount(AuthorityInput, {props: {id: 'creator', modelValue: REF, field: 'creator', label: 'Creator'}})

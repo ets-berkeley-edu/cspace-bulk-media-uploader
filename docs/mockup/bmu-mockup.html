@@ -155,7 +155,7 @@
   .types-list { display: flex; flex-direction: column; gap: 4px; }
   .types-list .type-row { display: flex; gap: 4px; }
   .types-list select { flex: 1; min-width: 0; }
-  .link-btn { border: none; background: none; color: var(--text-accent); padding: 0; height: auto; text-decoration: underline; font-size: 11px; align-self: flex-start; }
+  .link-btn { border: none; background: none; color: var(--text-accent); padding: 0; height: auto; min-height: 24px; text-decoration: underline; font-size: 11px; align-self: flex-start; }
   .x-btn { width: 28px; padding: 0; }
   .validation { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; }
   .msg { font-size: 12px; border-radius: 6px; padding: 4px 8px; }
@@ -606,7 +606,7 @@ var TENANTS = {
   pahma: {
     sensitivity: { summary: "At PAHMA, culturally sensitive objects hide all their images from the public portal; Restricted controls each image.", rules: ["<strong>Objects.</strong> A status containing “culturally” with the Human Remains department hides every image of that object from the public portal. Documents linked to such objects, or to objects with NAGPRA status, become protected files automatically.", "<strong>Access restrictions on the object.</strong> A display or publication restriction at the “restriction” level makes documents protected files; at the “preference” or “recommendation” level you get a warning and decide yourself.", "<strong>Each image.</strong> Restricted keeps the image off the public portal (it sends approvedForWeb = false). Protected files default to Restricted."] },
     name: "PAHMA",
-    autocomplete: { delay: 1000, min: 3 },   /* from PAHMA's UI profile (autocompleteFindDelay: 1000) */
+    autocomplete: { delay: 1000, min: 3, startOnly: true },   /* from PAHMA's UI profile (autocompleteFindDelay: 1000) */
     handling: [
       { id: "link", label: "Link to existing object", object: "existing", idRule: "object", presets: {} },
       { id: "linkorcreate", label: "Link to object (create if missing)", object: "either", idRule: "object", presets: {} },
@@ -3991,10 +3991,12 @@ function showAc(inp) {
   acTimer = setTimeout(function () { if (document.body.contains(inp)) showAcResults(inp, list, q); }, tm.delay);
 }
 function showAcResults(inp, list, q) {
-  var ql = q.toLowerCase();
-  var matches = authSources(inp.dataset.field).filter(function (t) { return t.name.toLowerCase().indexOf(ql) >= 0; });
-  if (!matches.length) { list.innerHTML = '<div class="ac-msg">No matching terms found. New terms are added in CollectionSpace.</div>'; list.hidden = false; return; }
-  var html = '<div class="ac-msg">' + matches.length + (matches.length === 1 ? " matching term" : " matching terms") + " found</div>", last = "";
+  /* PAHMA's server matches only the start of a name, unless the search starts with * */
+  var any = q.charAt(0) === "*", startOnly = acTiming().startOnly && !any, ql = (any ? q.slice(1) : q).toLowerCase();
+  var hint = startOnly ? '<div class="ac-msg">This finds names that start with “' + esc(q) + "”. To find it anywhere in a name, type *" + esc(q) + "</div>" : "";
+  var matches = authSources(inp.dataset.field).filter(function (t) { var at = t.name.toLowerCase().indexOf(ql); return startOnly ? at === 0 : at >= 0; });
+  if (!matches.length) { list.innerHTML = '<div class="ac-msg">No matching terms found. New terms are added in CollectionSpace.</div>' + hint; list.hidden = false; return; }
+  var html = '<div class="ac-msg">' + matches.length + (matches.length === 1 ? " matching term" : " matching terms") + " found</div>" + hint, last = "";
   matches.forEach(function (m) {
     if (m.src !== last) { html += '<div class="ac-group">' + esc(m.src) + "</div>"; last = m.src; }
     html += '<div class="ac-item" data-name="' + esc(m.name) + '">' + esc(m.name) + "</div>";

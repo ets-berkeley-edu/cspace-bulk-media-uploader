@@ -75,6 +75,9 @@ language:
 # UCJEPS's Media fields search local persons, local organizations and its "institution" organization vocabulary
 # (person/local,organization/local,organization/institution); no autocomplete timing of its own (cspace-ui's
 # defaults: 500 ms, 3 characters). VERIFY with scripts/check_cspace.py --vocabularies against UCJEPS QA.
+# Its tenant bindings match only the start of a name (ptStartingWildcard: false). VERIFY on UCJEPS QA how many terms a
+# source returns at most (a common first name reaches it), and add it here as max_terms.
+autocomplete: { start_only: true }
 authorities:
   person: { service: personauthorities, vocabulary: person }
   organization: { service: orgauthorities, vocabulary: organization }

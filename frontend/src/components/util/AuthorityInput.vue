@@ -24,6 +24,7 @@
         role="listbox"
       >
         <div class="ac-msg">{{ message }}</div>
+        <div v-if="hint" :id="`${id}-hint`" class="ac-msg pt-0">{{ hint }}</div>
         <div
           v-for="entry in entries"
           :id="entry.term ? `${id}-option-${entry.index}` : undefined"
@@ -79,16 +80,18 @@ const props = defineProps({
     required: false,
     type: Boolean
   },
-  // The tenant's CollectionSpace UI timing (its profile's autocompleteFindDelay and autocompleteMinLength).
+  // The tenant's CollectionSpace UI timing (its profile's autocompleteFindDelay and autocompleteMinLength), and
+  // whether its server matches only the start of a name.
   timing: {
     default: undefined,
     required: false,
-    type: Object as PropType<{findDelayMs: number, minLength: number}>
+    type: Object as PropType<{findDelayMs: number, minLength: number, startOnly?: boolean}>
   }
 })
 const emit = defineEmits<{'update:modelValue': [value: string]}>()
 
 const active = ref(-1)
+const hint = ref('')
 const isOpen = ref(false)
 const message = ref('')
 const terms = ref<Term[]>([])
@@ -122,6 +125,7 @@ const onInput = () => {
   isOpen.value = true
   active.value = -1
   clearTimeout(timer)
+  hint.value = ''
   // Every keystroke makes the answers to earlier searches stale, also those already on their way
   const mine = ++seq
   const q = text.value.trim()
@@ -140,9 +144,13 @@ const onInput = () => {
       terms.value = r.terms
       const total = r.total ?? r.terms.length
       message.value = r.message ? r.message
-        : r.more ? `${total} matching terms; showing the first ${r.terms.length}. Continue typing to narrow the results.`
+        : r.more ? `${total > r.terms.length ? `${total} matching terms; showing the first ${r.terms.length}.` : `Showing the first ${total} matching terms; there may be more.`} Continue typing to narrow the results.`
           : r.terms.length ? `${total} matching ${total === 1 ? 'term' : 'terms'} found`
             : 'No matching terms found. New terms are added in CollectionSpace.'
+      // Said with results too: "smith" can find organizations and still miss every person of that name
+      if (props.timing?.startOnly && !r.message && !q.startsWith('*')) {
+        hint.value = `This finds names that start with “${q}”. To find it anywhere in a name, type *${q}`
+      }
     } catch (e) {
       if (mine === seq) {
         message.value = (e as Error).message

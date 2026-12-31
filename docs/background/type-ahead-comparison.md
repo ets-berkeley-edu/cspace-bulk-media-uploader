@@ -27,8 +27,10 @@ for authority fields (Creator, Contributor, Rights holder) with the CollectionSp
   and 1,000 ms; cspace-ui's defaults are 3 characters and 500 ms. The server also enforces the minimum length.
 - Deleted terms are excluded (`wf_deleted=false`).
 - Results are grouped by source. The BMU's headings are "Persons" and "Organizations", not the UI's source names.
-- Only the first page of results is fetched (20 per source), with a match count. The BMU also shows a "continue
-  typing to narrow" hint.
+- Only the first page of results is fetched, with a match count. The BMU asks for 20 per source, but CollectionSpace
+  ignores the page size here: it returns up to a limit set per tenant (100 seen at PAHMA) and gives the number returned
+  as the total.
+- At PAHMA and UCJEPS a search matches only the start of a name, unless it starts with `*`.
 - Sources the user can't read are dropped. If every source is dropped, the BMU shows a message where the UI shows
   nothing.
 - PAHMA's sources are local Person and Organization only, because PAHMA configures no shared vocabulary (confirmed
@@ -44,6 +46,8 @@ for authority fields (Creator, Contributor, Rights holder) with the CollectionSp
 
 ## Where the BMU goes further
 
+- The list says when it was cut off ("there may be more. Continue typing…") and, where only the start of a name
+  matches, how to search anywhere in it (`*smith`). MON-181.
 - Picked values are checked again later. The editor looks each refName up by its short identifier. A deleted or
   merged term blocks the row. A renamed term is updated to its current refName, with a note. The worker repeats this
   check at the start of a run and before each document (failure code `value_missing`).

@@ -278,7 +278,8 @@ class CSpaceClient:
 
     def search_terms_page(self, service: str, vocabulary: str, text: str, limit: int = 20) -> tuple[list[dict[str, str]], int]:
         """The first page of matching terms, and how many match in all (the list's totalItems), as the
-        CollectionSpace UI's autocomplete shows them: no paging through results."""
+        CollectionSpace UI's autocomplete shows them: no paging through results. CollectionSpace itself ignores pgSz
+        here: it returns up to its own limit (a setting per tenant) and gives the number returned as the total."""
         path = f"{service}/urn:cspace:name({vocabulary})/items"
         r = self._request("GET", path, params={"pt": text, "wf_deleted": "false", "pgSz": str(limit)})
         out = []
