@@ -1,4 +1,4 @@
-FROM python:3.11-slim-trixie@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf
+FROM python:3.11-slim-trixie@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d
 # eMudhra CA compromise (Oct 2026): take Debian's fixed ca-certificates even if the base image predates it;
 # the build fails if the installed version is older than the fix.
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade ca-certificates \
