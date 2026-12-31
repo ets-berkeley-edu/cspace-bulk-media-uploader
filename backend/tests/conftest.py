@@ -1,7 +1,9 @@
 import base64
+import functools
 import os
 
 import boto3
+import botocore.session
 import pytest
 from fastapi.testclient import TestClient
 from moto import mock_aws
@@ -21,6 +23,10 @@ from aws_calls import role_calls  # noqa: F401 (autouse: every test's AWS calls 
 os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
 os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
 os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-2")
+
+# moto drops boto3's default session for each test, and a new session reads and parses botocore's JSON descriptions of
+# DynamoDB and S3 again. One loader for every session, which caches what it has read, saves about a sixth of the suite.
+botocore.session.create_loader = functools.lru_cache(maxsize=None)(botocore.session.create_loader)
 
 
 @pytest.fixture

@@ -68,7 +68,8 @@ jobs:
       # Only the pinned versions, checked against their hashes (requirements files: see pin-requirements.sh).
       - run: pip install --require-hashes -r requirements-dev.txt
       - run: pip install --no-deps --no-build-isolation -e .
-      - run: pytest -q
+      # One process per CPU (pytest-xdist): each has its own moto, simulator and temporary folders.
+      - run: pytest -q -n auto
   dependencies:
     # Security: always runs (pip-audit, and the hash-pinned requirements files in step). No `needs`, no `if`.
     # pip-audit asks a live vulnerability database, so a newly published vulnerability used to fail every open pull
