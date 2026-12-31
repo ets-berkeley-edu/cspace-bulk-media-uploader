@@ -2677,18 +2677,22 @@ alarms' own patterns, that no line names a person or file, the policy's limits, 
 - [ ] **7. ucb-prod**, with production's own policy parts: steps 2 to 4 only. Never a test job there, and never stop its
   worker.
 
-## 54. Name searches and link buttons, on ucb-qa (not started; about 5 minutes; MON-181)
+## 54. Name searches and link buttons, on ucb-qa, then ucb-prod (passed 31 December 2026; MON-181)
 
 Automated: the messages and the hint (`frontend/src/__tests__/components.test.ts`) and when a list counts as cut off
-(`backend/tests/test_permissions.py`). By hand: PAHMA QA's real limit, which the simulator doesn't have.
+(`backend/tests/test_permissions.py`). By hand: the real servers' limits. Only reads: no draft is
+saved and no job is run.
 
-- [ ] **1. A list that is cut off.** In a draft, type `john` in Creator. Expected: "Showing the first … matching terms;
+- [x] **1. A list that is cut off.** In Create / edit job, type `john` in Creator. Expected: "Showing the first … matching terms;
   there may be more. Continue typing to narrow the results." If it says "… found" instead, count the persons: QA's
-  limit differs from `max_terms` in `backend/bmu/tenants/pahma.yaml`.
-- [ ] **2. The start of a name.** Type `smith`, then `*smith`. Expected: the first shows how to search anywhere in a
+  limit differs from `max_terms` in `backend/bmu/tenants/pahma.yaml`. (Passed on both, ucb-qa at 63123bc and
+  ucb-prod at 1717f92: "Showing the first 109 matching terms", 100 of them persons, so both servers' limit is 100.)
+- [x] **2. The start of a name.** Type `smith`, then `*smith`. Expected: the first shows how to search anywhere in a
   name; the second also finds persons whose last name is Smith, and doesn't show the hint.
-- [ ] **3. Link buttons.** Expand all and Collapse all in Drafts, Job queue and Finished jobs. Expected: easy to press
-  on a phone, and nothing on the page looks out of line.
+  (Passed on both: `smith` finds 12 organizations and no persons; `*smith` at least 100 persons.)
+- [x] **3. Link buttons.** Expand all and Collapse all in Drafts, Job queue and Finished jobs. Expected: easy to press
+  on a phone, and nothing on the page looks out of line. (Passed in Finished jobs, 24 pixels tall on both, and at phone
+  size on ucb-qa. Drafts and Job queue were empty, so theirs, which have the same style, weren't seen.)
 
 ## Not tests, but still open
 
