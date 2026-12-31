@@ -13,6 +13,9 @@ import yaml
 from .filetypes import SUPPORTED_EXTENSIONS, SUPPORTED_HINT
 
 
+AUTOCOMPLETE = {"find_delay_ms": 500, "min_length": 3, "max_terms": 0, "start_only": False}
+
+
 @dataclass(frozen=True)
 class Handling:
     id: str
@@ -78,8 +81,10 @@ class Tenant:
     language_default: str
     authorities: dict[str, dict[str, str]]
     authority_fields: dict[str, list[str]] = field(default_factory=dict)
-    # From the tenant's UI profile; cspace-ui's defaults are 500 ms and 3 characters
-    autocomplete: dict[str, int] = field(default_factory=lambda: {"find_delay_ms": 500, "min_length": 3})
+    # find_delay_ms and min_length come from the tenant's UI profile (cspace-ui's defaults: 500 ms, 3 characters).
+    # The other two come from its CollectionSpace server: max_terms, the most terms it returns for a source (0 when
+    # not known), and start_only, whether a search matches only the start of a name (its ptStartingWildcard is false).
+    autocomplete: dict[str, int] = field(default_factory=lambda: dict(AUTOCOMPLETE))
     sensitivity: dict[str, Any] = field(default_factory=dict)  # Object-level rules (design: Protected files)
     # Display names of the CollectionSpace roles that make a user BMU staff or a BMU intern (design: Roles). The
     # roles carry no permissions; they only tell the BMU what the user may do in the BMU.
@@ -132,7 +137,8 @@ class Tenant:
             "fileTypes": list(SUPPORTED_EXTENSIONS),
             "fileTypesHint": SUPPORTED_HINT,
             "authorityFields": self.authority_fields,
-            "autocomplete": {"findDelayMs": self.autocomplete["find_delay_ms"], "minLength": self.autocomplete["min_length"]},
+            "autocomplete": {"findDelayMs": self.autocomplete["find_delay_ms"], "minLength": self.autocomplete["min_length"],
+                             "startOnly": bool(self.autocomplete["start_only"])},
             "sensitivity": {"summary": self.sensitivity.get("summary", ""), "explain": self.sensitivity.get("explain", [])},
         }
 
@@ -162,7 +168,7 @@ def parse_tenant(raw: dict[str, Any], key: str) -> Tenant:
         language_default=raw["language"]["default"],
         authorities=raw["authorities"],
         authority_fields=raw.get("authority_fields", {}),
-        autocomplete={"find_delay_ms": 500, "min_length": 3, **(raw.get("autocomplete") or {})},
+        autocomplete={**AUTOCOMPLETE, **(raw.get("autocomplete") or {})},
         sensitivity=raw.get("sensitivity") or {},
         staff_roles=tuple((raw.get("roles") or {}).get("staff") or ()),
         intern_roles=tuple((raw.get("roles") or {}).get("intern") or ()),

@@ -209,6 +209,24 @@ def test_autocomplete_drops_sources_the_user_cannot_read_and_counts_matches(api,
     assert "can't read the Person or Organization authorities" in r["message"]
 
 
+def test_a_source_that_returned_as_many_terms_as_it_ever_does_was_cut_off(api, login, monkeypatch, services):
+    """CollectionSpace stops at its own limit and gives that number as the total (MON-181)."""
+    login()
+    assert services.tenants["pahma"].autocomplete["max_terms"] == 100
+    get = lambda: api.get("/api/authorities", params={"field": "creator", "q": "john"}).json()  # noqa: E731
+    counts = {"personauthorities": 100, "orgauthorities": 9}
+    monkeypatch.setattr(appmod.CSpaceClient, "search_terms_page", lambda self, service, *a: (
+        [{"refName": f"urn:{service}:{i}", "displayName": f"John {i}"} for i in range(counts[service])], counts[service]))
+    r = get()
+    assert len(r["terms"]) == r["total"] == 109 and r["more"] is True
+    counts["personauthorities"] = 99  # one fewer: every match is there
+    r = get()
+    assert r["total"] == 108 and r["more"] is False
+    counts["personauthorities"] = 100
+    monkeypatch.setitem(services.tenants["pahma"].autocomplete, "max_terms", 0)  # a museum whose limit isn't known
+    assert get()["more"] is False
+
+
 def test_idle_sessions_are_signed_out_but_polling_is_not_activity(api, login, services):
     login()
     key = next(iter(services.storage.sessions.scan()["Items"]))["PK"]
@@ -255,7 +273,8 @@ def test_the_sweep_deletes_idle_and_expired_sessions_with_their_passwords(api, l
 
 def test_autocomplete_timing_comes_from_the_tenant_profile(api, login):
     me = login()
-    assert me["tenant"]["autocomplete"] == {"findDelayMs": 1000, "minLength": 3}  # PAHMA's UI profile
+    # PAHMA's UI profile, and its server's rule for matching names
+    assert me["tenant"]["autocomplete"] == {"findDelayMs": 1000, "minLength": 3, "startOnly": True}
     assert api.get("/api/authorities", params={"field": "creator", "q": "ha"}).json()["terms"] == []
 
 

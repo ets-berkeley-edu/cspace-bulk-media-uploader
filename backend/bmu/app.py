@@ -864,12 +864,15 @@ def _routes(app: FastAPI) -> None:
         client = _lookup_client(s, sess, f"searching {field}")
         try:
             terms, total, more = [], 0, False
+            most = sess.museum(s).autocomplete["max_terms"]
             for kind in kinds:
                 a = sess.museum(s).authorities[kind]
                 found, n = client.search_terms_page(a["service"], a["vocabulary"], q.strip(), AUTOCOMPLETE_PAGE)
                 terms += [{**t, "source": kind} for t in found]
                 total += n
-                more = more or n > len(found)
+                # A source that returned as many as its server ever does was cut off there: the server gives that
+                # number as the total, so `total` is then only the least there can be.
+                more = more or n > len(found) or 0 < most <= len(found)
             return {"terms": terms, "total": total, "more": more}
         except CSpaceError as e:
             raise _lookup_http(s, sess, e)
