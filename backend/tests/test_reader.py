@@ -57,12 +57,12 @@ def test_with_the_reader_account_an_interns_documents_are_really_checked(service
 
 def test_autocomplete_vocabularies_and_dates_use_the_reader_account_for_an_intern(services, reader, login, api):
     intern = _second_user(services, "intern")
-    r = intern.get("/api/authorities", params={"field": "creator", "q": "hearst"}).json()
+    r = intern.get("/api/authorities", params={"field": "creator", "q": "*hearst"}).json()
     assert [t["displayName"] for t in r["terms"]] == ["Phoebe A. Hearst Museum of Anthropology"]
     assert len(intern.get("/api/vocabularies/languages").json()["terms"]) == 8
     assert intern.get("/api/dates/parse", params={"text": "1920s"}).json()["ok"] is True
     login()  # staff keep using their own sign-in
-    assert api.get("/api/authorities", params={"field": "creator", "q": "hearst"}).status_code == 200
+    assert api.get("/api/authorities", params={"field": "creator", "q": "*hearst"}).status_code == 200
 
 
 def test_staff_never_use_the_reader_account(api, login, add_uploaded, reader, fake):
@@ -111,7 +111,7 @@ def test_a_refused_reader_account_is_reported_as_the_bmus_problem_not_the_intern
     assert r.status_code == 503 and r.json()["detail"]["code"] == "reader"
     assert "CollectionSpace refused its sign-in" in r.json()["detail"]["message"]
     assert intern.get("/api/me").status_code == 200  # the intern is still signed in
-    assert intern.get("/api/authorities", params={"field": "creator", "q": "hearst"}).status_code == 503
+    assert intern.get("/api/authorities", params={"field": "creator", "q": "*hearst"}).status_code == 503
 
 
 def test_each_interns_lookups_are_counted_logged_and_limited(services, add_uploaded, reader, caplog):
@@ -120,7 +120,7 @@ def test_each_interns_lookups_are_counted_logged_and_limited(services, add_uploa
     assert any(m.startswith("reader: intern made ") and f"(checking job {job})" in m for m in caplog.messages)
     assert reader._used["intern"][1] > 0
     services.settings.reader_lookups_per_hour = reader._used["intern"][1]  # no more are allowed this hour
-    r = intern.get("/api/authorities", params={"field": "creator", "q": "hearst"})
+    r = intern.get("/api/authorities", params={"field": "creator", "q": "*hearst"})
     assert r.status_code == 429 and r.json()["detail"]["code"] == "reader_limit"
     assert "within the hour" in r.json()["detail"]["message"]
 

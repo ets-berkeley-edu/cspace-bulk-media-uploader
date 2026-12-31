@@ -36,9 +36,9 @@ defusedxml==0.7.1 \
     # via
     #   -c requirements.txt
     #   fakecspace
-fakecspace==0.6.0 \
-    --hash=sha256:23981c058f356e89d562427434f730626e9da1bd96c092c3b6766ec7e7a7f318 \
-    --hash=sha256:4d4b0e0e27c892c896abee78325f84383aeb3a8af32f976fdfe33329c518749b
+fakecspace==0.7.0 \
+    --hash=sha256:38a16982853893fd75c0f57f1ac0294c3c88f774f37ad279d5d7e2fe9ccdfde4 \
+    --hash=sha256:4e9fdf95240de299fa858ca41facc2c01f19d9392f2f4d9c48e5a284f750e6bc
     # via -r requirements-sim.in
 fastapi==0.168.4 \
     --hash=sha256:20f79c987662b83fffef28c71b4893335f5019638e05ab99d9da7c836bed107a \
