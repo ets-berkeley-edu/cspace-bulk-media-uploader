@@ -182,7 +182,7 @@ When files are chosen, the BMU pre-fills each row's object number, image number 
 
 PAHMA in the new BMU keeps the legacy object number (the text before the first `_`, so filenames with several `_` parts parse), but its image number, used by "Media only", is the whole filename without its extension. Legacy cut the image number at the first `.`, which truncated PAHMA's dotted numbers (`9-12345.1.2_3.jpg` gave `9-12345`); this is a deliberate change. The object number may contain only letters, digits, "." and "-" (and must start with a letter or digit), and anything after the first "\_" only letters, digits, ".", "\_" and "-"; a filename with other characters, such as spaces, doesn't parse, and the row shows "Fix filename" until the file is renamed in the BMU (renaming enforces safe characters) or the object number is entered.
 
-**Supported file types**
+**Supported file types** (CR2 is to be added for UCJEPS; see CR2 files and the Merritt archive)
 
 All tenant rules accept the same file types, and the file extension is stripped before parsing: images (JPEG, TIFF, PNG), PDF documents, audio (WAV, MP3, AAC), video (MP4) and 3D models (X3D). This is the legacy BMU's list plus PDF, which every tenant accepts. Files of other types are skipped when they are added: they are never uploaded, and a message above the table names them. The file picker offers only these types and the drop zone lists them; the row check ("of a supported type") remains as a backstop. The same list sets the allowed content types for uploads and the file-type check in the worker.
 
@@ -1223,6 +1223,61 @@ Considered and dropped: putting such a job in the Job queue as "waiting for revi
 
 - Nothing is open. Richard confirmed on the QA server (4 October 2026) that an account with only the BMU\_Intern role, and so no permissions, can sign in and read its own roles.
 
+## CR2 files and the Merritt archive (decided 31 December 2026; not built)
+
+UCJEPS uploads camera files (CR2). The legacy BMU turns each one into a JPEG for CollectionSpace and a TIFF, which separate scripts send to Merritt, the California Digital Library's archive. The new BMU will do all of it: convert the CR2, send the JPEG to CollectionSpace and the TIFF to Merritt, and track each image until Merritt confirms it. Decided by Richard on 31 December 2026 (MON-184). The exchange with Merritt was tried against a fake one (`prototypes/merritt-exchange`); nothing here is built, and the new BMU refuses CR2 files until it is.
+
+**Decisions**
+
+| # | Question | Decision |
+| --- | --- | --- |
+| 1 | Who sends to Merritt | The new BMU, not the legacy scripts. Two more workers, one that converts and one that archives, each with its own AWS role, so a slow conversion or a Merritt outage can't hold up uploads to CollectionSpace |
+| 2 | When a CR2 is converted | While the job is a draft. Staff see the result and can correct its rotation before they submit, and wait for the conversion |
+| 3 | The converter | LibRaw, through the Python package `rawpy`, if UCJEPS accepts samples beside today's images. The target is the legacy BMU's actual result, which is `dcraw` with averaged white balance (`-a`) and no added brightness: its script also names `-b 1.2`, but passes both options as one argument, and `dcraw` ignores the second |
+| 4 | What goes where | The JPEG to CollectionSpace and the TIFF to Merritt, the JPEG made from the TIFF so that they match. Merritt gets the CR2 too only if UCJEPS has no safe copy of its own |
+| 5 | How long files are kept | The JPEG until CollectionSpace has it; the TIFF until Merritt confirms it; the CR2 for 90 days after that |
+| 6 | Tracking | A permanent ledger with one entry per image, by file name: checksum, each attempt, status and ARK (Merritt's permanent ID). It is separate from the job, which is deleted 30 days after it completes |
+| 7 | A file name that was sent before | A different photo is held for staff to decide. The same photo, already confirmed, is skipped |
+| 8 | A conversion that fails | That document needs fixing: staff replace or remove it before they submit |
+| 9 | Archiving that fails | The job's result in CollectionSpace isn't affected. The archive worker tries again when Merritt is down; a person decides on a failed or unclear image |
+| 10 | No confirmation | Shown as overdue after 3 days, and an alarm after 7. An unconfirmed image is never deleted automatically |
+| 11 | Which museums | Off unless the museum's configuration turns it on; UCJEPS only, for now |
+
+**How it will work**
+
+1. The browser uploads the CR2 to the staging bucket, like any other file.
+2. The conversion worker makes the TIFF, corrects its rotation, and makes the JPEG from it. The draft shows a thumbnail of the result.
+3. Staff submit the job. The existing worker sends the JPEG to CollectionSpace.
+4. Once CollectionSpace has the JPEG, the archive worker lists the TIFF in a manifest for Merritt, with its checksum and a temporary S3 address.
+5. Merritt downloads the TIFF and calls the new BMU back, once per image, with its status and ARK. The callback endpoint checks the login, saves the message and answers; the archive worker reads the message later and updates the ledger.
+
+**What follows from Merritt's behavior** (from its public source; not tested against the real one)
+
+- One file that can't be downloaded fails its whole manifest without a callback. So manifests stay small, each file is checked first, and the overdue check (decision 10) is essential.
+- The file name is the only link between a callback and what was sent. An image is tracked by file name, never by specimen number: `UC123.TIF` and `UC123_2.TIF` are two images, and both are archived (confirmed by UCJEPS).
+- Callbacks may be XML or JSON and have no completion date. Both are read, and the date is the new BMU's own.
+- A failed image's message may hold an ARK, which isn't usable and isn't recorded.
+
+**Changes to this design's rules** (approved by Richard with the decisions; `CLAUDE.md` changes with the code)
+
+- **A second stored sign-in: Merritt's.** In AWS Secrets Manager, readable by the archive worker only, and never used for CollectionSpace. CollectionSpace credentials are unchanged.
+- **LibRaw's license.** It is LGPL 2.1 or CDDL 1.0, not a permissive license; `rawpy` is MIT. Allowed for LibRaw only, used as an unmodified library.
+- **One public address, for Merritt's callbacks.** Only that path is opened. It needs its own login, accepts only images that are waiting for a confirmation, and limits how many requests it takes.
+
+**Effect on the rest of the design**
+
+- CR2s and TIFFs waiting for Merritt can't stay under `staging/`: the worker deletes a staged file once it is uploaded, and a sweep deletes files that no document refers to. They get their own prefix, with no expiry rule.
+- A job or document deleted after its JPEG is in CollectionSpace leaves its image's ledger entry and files in place.
+- The ledger starts with the images already archived, so that decision 7 knows about them.
+- The new BMU never updates a record, so it doesn't put ARKs on Media records. A separate process could copy them from the ledger.
+
+**Still to settle**
+
+- *UCJEPS:* whether the samples are acceptable (decision 3); whether it keeps backed-up CR2s (4 and 5); whether a new photo with an old name should replace the archived one (7); which images must not be archived, including those of specimens that aren't public; and whether staff can wait for the conversion (2).
+- *Merritt:* a test collection on its staging system, with its own login and callback address; whether its lookup by file name can be relied on; how long a file may wait to be downloaded, since S3 addresses made with a role's credentials last hours, not days; and its limits on manifests and submissions.
+- *Richard:* protected files. Their staged uploads are deleted quickly (see Protected files), which conflicts with keeping the CR2 and TIFF. This waits for UCJEPS's answer about specimens that aren't public.
+- *To test:* conversion speed and memory in AWS. On a Mac, decoding three sample CR2s with `dcraw` and saving the TIFFs took about 6 seconds each.
+
 ## Deploys (decided 13 November 2026, BP1 to BP14)
 
 An environment with UC Berkeley data is to be deployed only by a pipeline like Serena's (`cspace-media-server`, its design's Deploys, D268 to D277 and DP1 to DP17), never from someone's laptop. Decided by Richard on 13 November 2026, every recommendation accepted (questions BP1 to BP14 in the team's notes, `bmu/decisions/bmu-deploy-pipeline-questions.md`). Built: the settings in SSM (BP4) and the pipeline itself (branch `feature/deploy-pipeline`), proven on `personal-rehearsal` on 16 November 2026 (testing checklist section 32); then `ucb-qa` moved to it (BP13's PR 5, branch `feature/ucb-qa-pipeline`, after Operations' changes in "The deploy pipeline's asks", Open questions), and its pipeline deployed it for the first time on 17 November 2026 (testing checklist section 33). From then on its pipeline deploys `ucb-qa`, and a deploy from a laptop is break-glass, still only from a clean checkout of `main` (`REQUIRE_CLEAN=true`, BQ14 and BQ27).
@@ -1557,3 +1612,4 @@ Decisions for the first working prototype (September 2026). The design above is 
 - **29 December 2026, the backend tests run in parallel (branch `chore/faster-backend-tests`):** CI's `backend` job was about to become the slowest required check. Almost all of its time was computing, not waiting, so CI now runs `pytest -q -n auto` (pytest-xdist: one process per CPU), and the tests share one botocore loader rather than parsing AWS's service descriptions again for each test. The same 794 tests, none changed: on a Mac, 201 seconds before, 50 with four processes. Tests must not share anything outside their own process (`CLAUDE.md`, Tests).
 - **31 December 2026, name searches say when they are incomplete (branch `fix/name-search-messages`; MON-181):** found in read-only checks of production. CollectionSpace stops at a limit and gives it as the total, so the list for "john" said "109 matching terms found" when there may be more, and "smith" found no persons because PAHMA matches only the start of a name. See Authority term fields, Many matches and Where a name matches. Underlined link buttons are now at least 24 pixels tall.
 - **31 December 2026, the simulator searches names as CollectionSpace does (branch `chore/fakecspace-0.7.0`):** `fakecspace` 0.7.0 matches only the start of a name at PAHMA and UCJEPS unless the search starts with `*`, ignores the page size, and stops at each museum's limit (100 at both), giving that as the total. Until then it matched anywhere, so locally the hint about `*` contradicted the results. Only the pin and the tests that searched for text inside a name changed.
+- **31 December 2026, CR2 files and the Merritt archive (decided; not built; branch `claude/cr2-merritt-design-64cff1`, MON-184):** decided by Richard, every recommendation accepted. The new BMU converts CR2 files, sends the JPEG to CollectionSpace and the TIFF to Merritt, and tracks each image until Merritt confirms it. See CR2 files and the Merritt archive, which lists what still waits for UCJEPS and Merritt. The mockup and the testing checklist change with the code.
